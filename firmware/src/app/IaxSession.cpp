@@ -128,6 +128,18 @@ void IaxSession::onText(const char *text)
     xSemaphoreTake(mx_, portMAX_DELAY);
     snprintf(links_, sizeof(links_), "%s", text[1] ? text + 2 : "");
     xSemaphoreGive(mx_);
+    // count the entries (mode letter + node number), not counting the called node itself
+    int cnt = 0;
+    for (const char *p = text[1] ? text + 2 : ""; *p;) {
+      const char *e = p;
+      while (*e && *e != ',') e++;
+      bool ok = (e - p) >= 2 && isalpha((unsigned char)*p);
+      for (const char *q = p + 1; ok && q < e; q++) ok = isdigit((unsigned char)*q);
+      if (ok && strlen(snap_.node) == (size_t)(e - p - 1) && !strncmp(p + 1, snap_.node, e - p - 1)) ok = false;
+      if (ok) cnt++;
+      p = *e ? e + 1 : e;
+    }
+    update([&](SessionSnapshot &n) { n.linkCount = (int16_t)cnt; });
   }
   char line[120];
   snprintf(line, sizeof(line), "text: %s", text);

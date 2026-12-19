@@ -19,6 +19,7 @@ struct SessionSnapshot {
   bool rx = false;
   uint32_t connectedSinceMs = 0;
   uint16_t rttMs = 0;
+  int16_t linkCount = -1;   // nodes linked to the called node (from its link list); -1 until a list arrives
   uint32_t voiceRx = 0, voiceTx = 0, retransmits = 0;
   float jitterMs = 0;
   int jitterFrames = 0, jitterTarget = 0;

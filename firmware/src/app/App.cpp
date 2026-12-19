@@ -394,6 +394,7 @@ void App::syncModel(uint32_t now)
   m_.clip = clipAt_ && now - clipAt_ < 1500;
   m_.connectedSec = snap_.link == Link::Connected ? (now - snap_.connectedSinceMs) / 1000 : 0;
   m_.rttMs = snap_.rttMs;
+  m_.linkCount = snap_.link == Link::Connected ? snap_.linkCount : -1;
   m_.wifiBars = (int8_t)wifiBars();
   m_.battPct = (int8_t)battery_.percent();
   m_.charging = battery_.charging();

@@ -393,6 +393,14 @@ void Ui::renderMain(Canvas &c, const Model &m)
     if (m.rttMs) snprintf(buf, sizeof(buf), "%s  \u00b7  %u ms", t, m.rttMs);
     else snprintf(buf, sizeof(buf), "%s", t);
     c.text(s.x + 12, s.y + 98, buf, FONT_SMALL, DIM);
+    if (m.linkCount >= 0) {  // linked nodes, right-aligned on the same row: "55 nodes", or just "55" when that does not fit
+      char n[16];
+      snprintf(n, sizeof(n), "%d node%s", m.linkCount, m.linkCount == 1 ? "" : "s");
+      int room = s.w - 24 - Canvas::textWidth(buf, FONT_SMALL) - 8;
+      if (Canvas::textWidth(n, FONT_SMALL) > room) snprintf(n, sizeof(n), "%d", m.linkCount);
+      int w = Canvas::textWidth(n, FONT_SMALL);
+      if (w <= room) c.text(s.x + s.w - 12 - w, s.y + 98, n, FONT_SMALL, TEAL);
+    }
   } else {
     char first[56], rest[56];
     wrap2(m.status, FONT_SMALL, s.w - 24, first, rest);

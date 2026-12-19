@@ -55,6 +55,7 @@ struct Model {
   bool charging = false;
   uint32_t connectedSec = 0;
   uint16_t rttMs = 0;
+  int16_t linkCount = -1;     // nodes linked to the called node; -1 = not known
   char ip[20] = "";
   char host[32] = "";
   char apName[33] = "";       // WifiSetup: the network the board opens

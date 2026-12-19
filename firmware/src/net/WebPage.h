@@ -24,7 +24,7 @@ pre{background:#080b0f;border-radius:10px;padding:12px;overflow:auto;max-height:
 #msg,#favmsg{margin-left:10px;font-size:13px}
 table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--dim);font-weight:400;text-align:left;padding:0 4px 4px}td{padding:3px 4px}td input{padding:6px 8px;font-size:13px}
 td:nth-child(5) input{min-width:230px}
-td input[type=checkbox]{transform:scale(1.2);margin:0 0 0 6px}button.ib{padding:5px 10px;font-size:13px}
+#favt{table-layout:fixed;min-width:680px}#favt td input:not([type=checkbox]){width:100%!important;box-sizing:border-box!important;min-width:0}td input[type=checkbox]{transform:scale(1.2);margin:0 0 0 6px}button.ib{padding:5px 10px;font-size:13px}
 </style></head><body><main>
 <h1>ESPWaveStar <span class="pill" id="link">&hellip;</span></h1>
 <div class="warn" id="warn">No web password is set. Anyone on your network can change these settings; set one under Device.</div>
@@ -80,7 +80,7 @@ const rows=[['Node',s.node||'-'],['Detail',s.status||'-'],['Receiving',s.rx==='1
 $('stat').innerHTML=rows.map(r=>`<span>${r[0]}</span><span>${r[1]}</span>`).join('');$('log').textContent=await(await fetch('/api/log')).text();drawMap(s)}catch(e){}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 let FAV=[];const FC=['node','label','server','desc','loc'];
-function favRender(){$('favt').innerHTML='<tr><th>Keep</th><th></th><th>Node</th><th>Callsign</th><th>Server</th><th>Description</th><th>Location</th><th></th></tr>'+FAV.map((e,i)=>`<tr><td><input type="checkbox" ${e.keep?'checked':''} onchange="FAV[${i}].keep=this.checked"></td><td><button class="ib go" onclick="favGo(${i})">Connect</button></td>`+FC.map(k=>`<td><input value="${esc(e[k])}" ${k==='node'?'inputmode="numeric" maxlength="8" style="width:96px"':''} oninput="FAV[${i}].${k}=this.value"></td>`).join('')+`<td style="white-space:nowrap"><button class="ib" onclick="favMove(${i},-1)">&uarr;</button> <button class="ib" onclick="favMove(${i},1)">&darr;</button> <button class="ib stop" onclick="FAV.splice(${i},1);favRender()">&times;</button></td></tr>`).join('')}
+function favRender(){$('favt').innerHTML='<tr><th style="width:44px">Keep</th><th style="width:78px"></th><th style="width:76px">Node</th><th style="width:84px">Callsign</th><th style="width:88px">Server</th><th>Description</th><th style="width:110px">Location</th><th style="width:112px"></th></tr>'+FAV.map((e,i)=>`<tr><td><input type="checkbox" ${e.keep?'checked':''} onchange="FAV[${i}].keep=this.checked"></td><td><button class="ib go" onclick="favGo(${i})">Connect</button></td>`+FC.map(k=>`<td><input value="${esc(e[k])}" ${k==='node'?'inputmode="numeric" maxlength="8"':k==='server'?'':''} oninput="FAV[${i}].${k}=this.value"></td>`).join('')+`<td style="white-space:nowrap"><button class="ib" onclick="favMove(${i},-1)">&uarr;</button> <button class="ib" onclick="favMove(${i},1)">&darr;</button> <button class="ib stop" onclick="FAV.splice(${i},1);favRender()">&times;</button></td></tr>`).join('')}
 function favGo(i){const n=(FAV[i].node||'').trim();if(!/^\d{1,8}$/.test(n)){alert('Not a node number');return}$('callnode').value=n;cmd('connect',n)}
 function favMove(i,d){const j=i+d;if(j<0||j>=FAV.length)return;[FAV[i],FAV[j]]=[FAV[j],FAV[i]];favRender()}
 function favAdd(){if(FAV.length>=16){alert('The list holds 16 nodes');return}FAV.push({node:'',label:'',keep:true,server:'',desc:'',loc:''});favRender()}
@@ -128,13 +128,13 @@ note.textContent=ls.length?ls.length+' node'+(ls.length>1?'s':'')+' linked to '+
 ls.forEach(e=>nodeName(e.n));nodeName(s.node);
 const sig=s.node+'|'+ls.map(e=>e.m+e.n+(NI[e.n]||'')).join()+(NI[s.node]||'');if(sig===drawMap.last)return;drawMap.last=sig;   // redrawing would drop a hover tooltip
 const cx=450,cy=280,col={T:'#2dd4bf',R:'#f59e0b',C:'#8896a8'},N=ls.length,two=N>24,sm=N>16;let h='',d='';DOTS.length=0;
-// The callsign (node number until it is known) is printed outward along the line from the hub; inner-ring nodes are hover-only
-const lab=(x,y,cx,cy,n)=>{const a=Math.atan2(y-cy,x-cx),L=Math.cos(a)<0,deg=a*180/Math.PI+(L?180:0),t=esc(NI[n]||n);return `<text transform="translate(${x},${y}) rotate(${deg}) translate(${L?-13:13},0)" text-anchor="${L?'end':'start'}" dominant-baseline="central" fill="#8896a8" font-size="${sm?10:12}">${t}</text>`};
+// The callsign (node number until it is known) is printed outward along the line from the hub; every node, inner ring included
+const lab=(x,y,cx,cy,n)=>{const a=Math.atan2(y-cy,x-cx),L=Math.cos(a)<0,deg=a*180/Math.PI+(L?180:0),t=esc(NI[n]||n);return `<text transform="translate(${x},${y}) rotate(${deg}) translate(${L?-13:13},0)" text-anchor="${L?'end':'start'}" dominant-baseline="central" fill="#ffffff" font-size="${sm?10:12}">${t}</text>`};
 ls.forEach((e,i)=>{const a=2*Math.PI*i/N-Math.PI/2,k=two&&i%2?0.62:1,x=cx+Math.cos(a)*330*k,y=cy+Math.sin(a)*190*k,c=col[e.m]||col.C,tip=e.n+(NI[e.n]?'  '+NI[e.n]:'')+'  ('+({T:'transceive',R:'receive only',C:'connecting'}[e.m]||e.m)+')';
 h+=`<line pointer-events="none" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${sm?1.5:2}" ${e.m==='C'?'stroke-dasharray="5 4"':''} opacity=".7"/>`;
-DOTS.push([x,y,tip]);d+=`<g><circle cx="${x}" cy="${y}" r="${sm?6:9}" fill="#0a0e13" stroke="${c}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+(two&&i%2?'':lab(x,y,cx,cy,e.n))+'</g>'});h+=d;   // dots after all the lines, so no line sits over a dot and blocks its hover
+DOTS.push([x,y,tip]);d+=`<g><circle cx="${x}" cy="${y}" r="${sm?6:9}" fill="#0a0e13" stroke="${c}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+lab(x,y,cx,cy,e.n)+'</g>'});h+=d;   // dots after all the lines, so no line sits over a dot and blocks its hover
 h+=`<circle cx="${cx}" cy="${cy}" r="22" fill="#0e3b26" stroke="#22c55e" stroke-width="3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#e8eef4" font-size="11" font-weight="700">${esc(s.node)}</text>`;
-if(NI[s.node])h+=`<text x="${cx}" y="${cy+38}" text-anchor="middle" fill="#8896a8" font-size="11">${esc(NI[s.node])}</text>`;
+if(NI[s.node])h+=`<text x="${cx}" y="${cy+38}" text-anchor="middle" fill="#ffffff" font-size="11">${esc(NI[s.node])}</text>`;
 h+=`<rect x="12" y="12" width="104" height="30" rx="8" fill="#1c2632" stroke="#2dd4bf"/><text x="64" y="32" text-anchor="middle" fill="#e8eef4" font-size="12">This device</text><line x1="116" y1="27" x2="${cx-20}" y2="${cy-8}" stroke="#22c55e" stroke-width="2"/>`;
 svg.innerHTML=h;svg.style.display='block'}
 // Own tooltip: the draw is repeated when callsigns arrive, which would cancel a browser title tooltip

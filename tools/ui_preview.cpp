@@ -46,7 +46,7 @@ int main(int argc, char **argv)
   m = base; snprintf(m.typed, sizeof(m.typed), "55555");
   m.link = Link::Calling; snprintf(m.node, sizeof(m.node), "55555"); m.nowMs = 1000;
   shot("main_calling", m);
-  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.typed[0] = 0;
+  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.linkCount = 55; m.typed[0] = 0;
   shot("main_connected", m);
   m.rx = true; m.level = 62;
   shot("main_rx", m);
@@ -62,7 +62,7 @@ int main(int argc, char **argv)
   shot("main_tx_muted", m);
   m.muted = false; m.level = 84;
   m.tx = false; m.rx = false; m.muted = true; m.pressed = {};
-  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555");
+  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.linkCount = 55; snprintf(m.node, sizeof(m.node), "55555");
   snprintf(m.typed, sizeof(m.typed), "*31999");
   shot("main_muted_dtmf", m);
   m = base; m.link = Link::Failed; snprintf(m.node, sizeof(m.node), "99999"); snprintf(m.status, sizeof(m.status), "Authentication failed");
@@ -85,13 +85,13 @@ int main(int argc, char **argv)
   shot("p_main_idle", m);
   snprintf(m.typed, sizeof(m.typed), "55555"); m.pressed = { Act::Key, '5' };
   shot("p_main_typed", m);
-  m.pressed = {}; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555"); m.typed[0] = 0;
+  m.pressed = {}; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.linkCount = 55; snprintf(m.node, sizeof(m.node), "55555"); m.typed[0] = 0;
   shot("p_main_connected", m);
   m.tx = true; m.level = 70; m.peak = 88; m.pressed = { Act::Ptt, 0 };
   shot("p_main_tx", m);
   m.tx = false; m.rx = true; m.level = 60; m.pressed = {}; snprintf(m.typed, sizeof(m.typed), "*31999");
   shot("p_main_rx", m);
-  m = base; m.portrait = true; m.link = Link::Connected; m.connectedSec = 754; snprintf(m.node, sizeof(m.node), "55555"); m.muted = true;
+  m = base; m.portrait = true; m.link = Link::Connected; m.connectedSec = 754; m.linkCount = 55; snprintf(m.node, sizeof(m.node), "55555"); m.muted = true;
   shot("p_main_muted", m);
   m = base; m.portrait = true; m.screen = Screen::Settings; m.pttLatch = true; m.pressed = { Act::MicGain, 40 }; m.micGain = 40;
   shot("p_settings", m);
@@ -99,7 +99,7 @@ int main(int argc, char **argv)
   shot("p_wifi_setup", m);
   m = base; m.portrait = true; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");
   shot("p_boot", m);
-  m = base; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555");
+  m = base; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.linkCount = 55; snprintf(m.node, sizeof(m.node), "55555");
   m.tx = true; m.level = 70; m.peak = 88; m.pressed = { Act::Ptt, 0 };
   shot("main_tx", m);
   // favourites list (long press on the digit field)
