@@ -7,6 +7,7 @@
 #include "../../firmware/src/iax/Iax2Proto.h"
 #include "../../firmware/src/net/Dns.h"
 #include "../../firmware/src/net/AppAuthProto.h"
+#include "../../firmware/src/net/Favorites.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
 #include "../../firmware/src/hw/TouchMap.h"
@@ -528,6 +529,134 @@ static void testAppAuth()
   CHECK(!makeCallingName(hex.c_str(), "kd4z", nm, 20) && !makeCallingName("", "kd4z", nm, sizeof(nm)));
 }
 
+static std::string favText(const fav::List &l)
+{
+  char b[2048];
+  l.serialize(b, sizeof(b));
+  return b;
+}
+
+static void testFavorites()
+{
+  using fav::List;
+  List l;
+  CHECK(l.count() == 0);
+  CHECK(!l.touch("") && !l.touch("123456789") && !l.touch("12a4") && l.count() == 0);
+  CHECK(l.touch("1111") && l.touch("2222") && l.touch("3333"));
+  CHECK(l.count() == 3 && !strcmp(l.at(0).node, "3333") && !strcmp(l.at(2).node, "1111"));  // newest first
+  CHECK(l.touch("1111") && !strcmp(l.at(0).node, "1111") && l.count() == 3);                // a repeat moves to the top
+  CHECK(!l.touch("1111"));                                                                   // already there: no change
+
+  // kept entries stay above the others and are never pushed out
+  List k;
+  CHECK(k.parse("5555\tK5\t1\t\t\t\n6666\t\t0\t\t\t\n") == 0);
+  CHECK(k.touch("7777") && !strcmp(k.at(0).node, "5555") && !strcmp(k.at(1).node, "7777"));
+  CHECK(k.touch("6666") && !strcmp(k.at(0).node, "5555") && !strcmp(k.at(1).node, "6666"));
+  CHECK(!k.touch("5555") && !strcmp(k.at(0).node, "5555"));  // already first of the kept ones
+  List full;
+  std::string t;
+  for (int i = 0; i < fav::MAX; i++) t += std::to_string(1000 + i) + "\t\t" + (i < 2 ? "1" : "0") + "\t\t\t\n";
+  CHECK(full.parse(t.c_str()) == 0 && full.count() == fav::MAX);
+  CHECK(full.touch("9999") && full.count() == fav::MAX && full.find("9999") == 2);  // under the 2 kept, above the rest
+  CHECK(full.find("1015") < 0);                                                      // the oldest unkept one made room
+  List allKept;
+  std::string t2;
+  for (int i = 0; i < fav::MAX; i++) t2 += std::to_string(2000 + i) + "\t\t1\t\t\t\n";
+  allKept.parse(t2.c_str());
+  CHECK(!allKept.touch("9999") && allKept.count() == fav::MAX && allKept.find("9999") < 0);
+
+  // listing info fills blanks only, so what the user typed survives
+  List f;
+  f.touch("49759");
+  CHECK(f.needsInfo("49759") && !f.needsInfo("1"));
+  fav::NodeInfo ni;
+  snprintf(ni.callsign, sizeof(ni.callsign), "KD4Z");
+  snprintf(ni.server, sizeof(ni.server), "KD4Z-QTH");
+  snprintf(ni.desc, sizeof(ni.desc), "Home node");
+  snprintf(ni.loc, sizeof(ni.loc), "Canton, GA");
+  CHECK(f.fillBlank("49759", ni) && !f.needsInfo("49759"));
+  CHECK(!strcmp(f.at(0).label, "KD4Z") && !strcmp(f.at(0).server, "KD4Z-QTH") && !strcmp(f.at(0).loc, "Canton, GA"));
+  snprintf(ni.callsign, sizeof(ni.callsign), "OTHER");
+  CHECK(!f.fillBlank("49759", ni) && !strcmp(f.at(0).label, "KD4Z"));
+  CHECK(!f.fillBlank("12345", ni));
+
+  // text form: round trip, bad input
+  CHECK(favText(f) == "49759\tKD4Z\t0\tKD4Z-QTH\tHome node\tCanton, GA\n");
+  List r;
+  CHECK(r.parse(favText(f).c_str()) == 0 && favText(r) == favText(f));
+  List bad;
+  CHECK(bad.parse("abc\tx\n1234\tA\"B\\C\t1\n1234\tdup\n\n99999999\n123456789\n12\tok\t0\n") == 3);  // abc, dup, 9 digits skipped
+  CHECK(bad.count() == 3 && !strcmp(bad.at(0).node, "1234") && !strcmp(bad.at(0).label, "ABC") && bad.at(0).keep);
+  CHECK(!strcmp(bad.at(1).node, "99999999") && !strcmp(bad.at(2).node, "12"));
+  List crlf;
+  CHECK(crlf.parse("1111\tA\t1\t\t\t\r\n2222\tB\t0\r\n") == 0 && crlf.count() == 2 && crlf.at(0).keep);
+  char small[20];
+  CHECK(f.serialize(small, sizeof(small)) == 0 && small[0] == 0);  // no room for even one whole line: nothing cut mid-line
+  f.removeAt(0);
+  CHECK(f.count() == 0);
+
+  // the node listing reply
+  fav::NodeInfo n;
+  const char *reply =
+    "{\"stats\":{\"node\":\"decoy\",\"data\":[1,2]},\"node\":{\"Node_ID\":8483,\"User_ID\":\"2E1CJF\",\"name\":29931,"
+    "\"node_frequency\":\"ATL 927 HUB\",\"callsign\":\"K5TEX\\/HUB2\",\"server\":{\"Server_Name\":\"ATL927HUB2\","
+    "\"SiteName\":\"ATL 927 HUB 2\",\"Location\":\"- ATLANTA\"}}}";
+  CHECK(fav::parseNodeInfo(reply, n));
+  CHECK(!strcmp(n.callsign, "K5TEX/HUB2") && !strcmp(n.server, "ATL927HUB2"));
+  CHECK(!strcmp(n.desc, "ATL 927 HUB - ATL 927 HUB 2") && !strcmp(n.loc, "- ATLANTA"));
+  CHECK(fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"KD4Z\",\"node_frequency\":\"\",\"server\":{\"Server_Name\":\"KD4Z-QTH \","
+                           "\"SiteName\":\"900 AllStar \"}}", n));
+  CHECK(!strcmp(n.callsign, "KD4Z") && !strcmp(n.server, "KD4Z-QTH") && !strcmp(n.desc, "900 AllStar") && !n.loc[0]);
+  CHECK(fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"X1\",\"node_frequency\":\"Same\",\"SiteName\":\"Same\"}", n) &&
+        !strcmp(n.desc, "Same"));
+  CHECK(!fav::parseNodeInfo("[]", n) && !fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":null}}", n));
+  CHECK(!fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"\"}}", n));
+  CHECK(!fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"UNTERMINATED", n));
+}
+
+static void testFavoritesUi()
+{
+  using namespace ui;
+  Model m;
+  m.screen = Screen::Main;
+  // the digit display is a control of its own (the long press); the backspace inside it is still the backspace
+  Rect f = MainLayout::field(false), b = MainLayout::backspace(false);
+  CHECK(Ui::hit(m, f.x + 20, f.y + 10).act == Act::Field);
+  CHECK(Ui::hit(m, b.x + 5, b.y + 5).act == Act::Backspace);
+  CHECK(Ui::hit(m, f.x + 20, f.y + 10).act == Act::Field && Ui::hit(m, 0, 0).act != Act::Field);
+
+  m.favOpen = true;
+  m.favCount = 6;
+  const Rect ls = FavLayout::list();
+  const int rh = FavLayout::rowH();
+  CHECK(Ui::hit(m, ls.x + 50, ls.y + 3).act == Act::FavPick && Ui::hit(m, ls.x + 50, ls.y + 3).arg == 0);
+  CHECK(Ui::hit(m, ls.x + 50, ls.y + rh + 3).arg == 1);
+  m.favScroll = 60;  // scrolled: the same screen position is a later row
+  CHECK(Ui::hit(m, ls.x + 50, ls.y + 3).arg == (60 / rh));
+  CHECK(Ui::hit(m, ls.x + 50, ls.y + ls.h - 1).arg == (60 + ls.h - 1) / rh);
+  m.favCount = 2;  // the empty part below the last row picks nothing
+  m.favScroll = 0;
+  CHECK(Ui::hit(m, ls.x + 50, ls.y + 2 * rh + 5).act == Act::None);
+  CHECK(Ui::hit(m, FavLayout::close().x + 4, FavLayout::close().y + 4).act == Act::FavClose);
+  CHECK(Ui::hit(m, 2, 2).act == Act::FavClose);                                    // outside the panel closes it
+  CHECK(Ui::hit(m, FavLayout::panel().x + 20, FavLayout::panel().y + 4).act == Act::None);  // the title is inert
+  // while it is open nothing underneath can be pressed
+  CHECK(Ui::hit(m, f.x + 20, f.y + 10).act != Act::Key);
+  Rect k0 = MainLayout::key(false, 0);
+  CHECK(Ui::hit(m, k0.x + 5, k0.y + 5).act != Act::Key);
+
+  // scroll limits: nothing to scroll with few rows, the last row reachable with many
+  CHECK(FavLayout::maxScroll(0) == 0 && FavLayout::maxScroll(2) == 0);
+  CHECK(FavLayout::maxScroll(FAV_MAX) == FAV_MAX * rh - ls.h);
+  CHECK(FavLayout::panel().x >= 0 && FavLayout::panel().x + FavLayout::panel().w <= W && FavLayout::panel().y + FavLayout::panel().h <= H);
+
+  // portrait never shows it (the app turns the screen to landscape first), and the main screen is untouched
+  Model p = m;
+  p.portrait = true;
+  Rect pk = MainLayout::key(true, 0);
+  CHECK(Ui::hit(p, pk.x + 5, pk.y + 5).act == Act::Key);
+}
+
 int main()
 {
   testUlaw();
@@ -542,6 +671,8 @@ int main()
   testOrientation();
   testLayout();
   testTouchMap();
+  testFavorites();
+  testFavoritesUi();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

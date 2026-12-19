@@ -13,6 +13,8 @@
 #include "../hw/Imu.h"
 #include "../hw/TouchPanel.h"
 #include "../net/Config.h"
+#include "../net/Favorites.h"
+#include "../net/NodeInfo.h"
 #include "../net/WebUi.h"
 #include "../ui/Ui.h"
 #include "AudioEngine.h"
@@ -30,6 +32,8 @@ class App : public web::Api {
   String logText() override { return session_.logText(); }
   String configText() override { return cfg_.toText(true); }
   bool applyConfig(const String &body, String &err) override;
+  String favoritesText() override;
+  bool applyFavorites(const String &body, String &err) override;
   bool command(const String &name, const String &arg, String &reply) override;
   const char *adminPassword() override { return cfg_.adminPass; }
   const uint16_t *frame() override { return fb_; }
@@ -54,6 +58,13 @@ class App : public web::Api {
   void setOrientation(ui::Orient o);
   void onKey(char c);
   void onConnectPressed();
+  void loadFavorites();
+  void saveFavorites();
+  void syncFavModel();
+  void openFavorites();
+  void closeFavorites();
+  void lockLandscapeForFavorites();
+  void serviceNodeInfo(uint32_t now);
   void pttDown();
   void pttUp();
   void startTx();
@@ -108,6 +119,12 @@ class App : public web::Api {
   ui::Link prevLink_ = ui::Link::Idle;
   SessionSnapshot snap_;
   char lastNode_[12] = "";
+  // favourites: the list (kept in NVS), the touch state of the popup, and the pending callsign lookup
+  fav::List favs_;
+  bool favMoved_ = false, favLong_ = false;
+  int favLastY_ = 0;
+  char lookupNode_[12] = "";
+  uint32_t lookupAt_ = 0;
   int rssiDbm_ = 0;
   uint32_t seqSeen_ = 0;
 };

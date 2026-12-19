@@ -102,5 +102,30 @@ int main(int argc, char **argv)
   m = base; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555");
   m.tx = true; m.level = 70; m.peak = 88; m.pressed = { Act::Ptt, 0 };
   shot("main_tx", m);
+  // favourites list (long press on the digit field)
+  {
+    struct R { const char *n, *call, *server, *desc, *loc; bool keep; };
+    static const R rows[] = {
+      { "49759", "KD4Z", "KD4Z-QTH", "900 AllStar", "Canton, GA", true },
+      { "40894", "M0HOY", "M0HOY", "HUBNet - Parrot Node", "HUBNet Audio Test Server", true },
+      { "29931", "K5TEX/HUB2", "ATL927HUB2", "ATL 927 HUB - ATL 927 HUB 2", "- ATLANTA", false },
+      { "2000", "WB6NIL", "aws-east", "ASL Public Hub - AllStarLink", "aws-east2ls-ast0", false },
+      { "55555", "", "", "", "", false },
+    };
+    m = base; m.favOpen = true; m.favCount = 5;
+    for (int i = 0; i < 5; i++) {
+      snprintf(m.fav[i].node, sizeof(m.fav[i].node), "%s", rows[i].n);
+      snprintf(m.fav[i].label, sizeof(m.fav[i].label), "%s", rows[i].call);
+      snprintf(m.fav[i].server, sizeof(m.fav[i].server), "%s", rows[i].server);
+      snprintf(m.fav[i].desc, sizeof(m.fav[i].desc), "%s", rows[i].desc);
+      snprintf(m.fav[i].loc, sizeof(m.fav[i].loc), "%s", rows[i].loc);
+      m.fav[i].keep = rows[i].keep;
+    }
+    shot("favorites", m);
+    m.favScroll = (int16_t)FavLayout::maxScroll(m.favCount); m.pressed = { Act::FavPick, 4 };
+    shot("favorites_scrolled", m);
+    Model e = base; e.favOpen = true; e.favCount = 0;
+    shot("favorites_empty", e);
+  }
   return 0;
 }

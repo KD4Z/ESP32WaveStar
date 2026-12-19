@@ -3,6 +3,8 @@
 //   GET  /                the page            GET  /api/config   key=value (secrets masked)
 //   POST /api/config      key=value lines     GET  /api/status   key=value
 //   POST /api/cmd         name=..&arg=..      GET  /api/log      text
+//   GET  /api/favorites   POST /api/favorites   the favourites list, one "node<TAB>callsign<TAB>keep<TAB>server<TAB>description<TAB>location"
+//                         line per node (a POST replaces the whole list; an empty body empties it)
 //   GET  /api/screen      raw RGB565 640x172 (tools/ppm2png.py --raw565)
 // Protected by HTTP basic auth ("admin" + the web password) when a password is set. Plain HTTP: keep it on the LAN.
 #include <Arduino.h>
@@ -17,6 +19,8 @@ class Api {
   virtual String logText() = 0;
   virtual String configText() = 0;
   virtual bool applyConfig(const String &body, String &err) = 0;
+  virtual String favoritesText() = 0;
+  virtual bool applyFavorites(const String &body, String &err) = 0;
   virtual bool command(const String &name, const String &arg, String &reply) = 0;
   virtual const char *adminPassword() = 0;
   virtual const uint16_t *frame() = 0;

@@ -39,6 +39,18 @@ void WebUi::begin(Api &api)
       if (api_->applyConfig(body, err)) server_.send(200, "text/plain", "ok");
       else server_.send(400, "text/plain", err);
     });
+    server_.on("/api/favorites", HTTP_GET, [this]() {
+      if (!authorized()) return;
+      server_.sendHeader("Cache-Control", "no-store");
+      server_.send(200, "text/plain", api_->favoritesText());
+    });
+    server_.on("/api/favorites", HTTP_POST, [this]() {
+      if (!authorized()) return;
+      String body = server_.arg("plain");  // empty = an empty list
+      String err;
+      if (api_->applyFavorites(body, err)) server_.send(200, "text/plain", err.length() ? err : String("ok"));
+      else server_.send(400, "text/plain", err);
+    });
     server_.on("/api/status", HTTP_GET, [this]() {
       if (!authorized()) return;
       server_.sendHeader("Cache-Control", "no-store");

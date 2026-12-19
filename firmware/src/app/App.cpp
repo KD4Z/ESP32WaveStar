@@ -17,6 +17,8 @@ namespace app {
 using namespace ui;
 
 static constexpr int KEY_BS_CLEAR_MS = 700;
+static constexpr int FAV_LONG_MS = 600;  // press and hold the digit display this long to open the favourites
+static_assert(ui::FAV_MAX == fav::MAX, "the UI model and the favourites list must agree");
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // bring-up
@@ -64,6 +66,7 @@ void App::setup()
   p.begin("wavestar", true);
   snprintf(lastNode_, sizeof(lastNode_), "%s", p.getString("last", cfg_.defaultNode).c_str());
   p.end();
+  loadFavorites();
 
   snprintf(m_.status, sizeof(m_.status), "Connecting to Wi-Fi\u2026");
   render(millis());
@@ -206,6 +209,7 @@ void App::loop()
   updateOrientation(now);
   syncModel(now);
   setBacklightFor(now);
+  serviceNodeInfo(now);
   // The amplifier stays on while linked and while the screen is awake (on and not dimmed), so the first key beep after a
   // pause is not lost to the amplifier's start-up. It switches off 1.5 s after the screen dims or turns off.
   audio_.setSpeakerWanted(m_.link == Link::Connected || (displayOn_ && !dimmed_));
@@ -226,6 +230,10 @@ void App::updateOrientation(uint32_t now)
 {
   if (m_.screen == Screen::TouchTest) {  // the targets are in landscape coordinates
     if (orient_.current() != ui::Orient::Landscape) setOrientation(ui::Orient::Landscape);
+    return;
+  }
+  if (m_.favOpen) {  // the list needs the full width: landscape for as long as it is open, then the usual rules again
+    lockLandscapeForFavorites();
     return;
   }
   if (cfg_.orient) {
@@ -347,6 +355,11 @@ void App::syncModel(uint32_t now)
     if (snap_.link == Link::Connected) {
       if (cfg_.keyBeeps) audio_.chime(true);
       snprintf(lastNode_, sizeof(lastNode_), "%s", snap_.node);
+      if (favs_.touch(snap_.node)) saveFavorites();  // a node we reached goes to the top of the favourites
+      if (favs_.needsInfo(snap_.node)) {  // new to us: ask the node listing who it is, a few seconds in so the call settles first
+        snprintf(lookupNode_, sizeof(lookupNode_), "%s", snap_.node);
+        lookupAt_ = now + 4000;
+      }
       Preferences p;
       p.begin("wavestar", false);
       p.putString("last", lastNode_);
@@ -357,6 +370,7 @@ void App::syncModel(uint32_t now)
       if (cfg_.keyBeeps) audio_.chime(false);
       m_.typed[0] = 0;
     }
+    if (snap_.link != Link::Idle && snap_.link != Link::Failed && m_.favOpen) closeFavorites();
     dirty_ = true;
   }
   m_.link = snap_.link;
@@ -493,15 +507,33 @@ void App::handleTouch(uint32_t now)
     }
     swallow_ = false;
     down_ = Ui::hit(m_, x, y);
+    favMoved_ = favLong_ = false;
+    favLastY_ = y;
     lastHit_ = down_;
     lastTouchXY_ = ((uint32_t)x << 16) | (uint32_t)y;
     m_.pressed = down_;
     gearArmed_ = down_.act == Act::OpenSettings;
     dirty_ = true;
-    if (down_.act != Act::None && down_.act != Act::OpenSettings) onAction(down_, false);  // the gear acts on release
+    // the gear acts on release, and so do the list's rows (a drag scrolls them); the digit display waits for a long press
+    if (down_.act != Act::None && down_.act != Act::OpenSettings && down_.act != Act::FavPick && down_.act != Act::FavClose &&
+        down_.act != Act::Field)
+      onAction(down_, false);
   } else if (down && touching_ && !swallow_) {
     tcx_ = x;
     tcy_ = y;
+    if (m_.favOpen) {  // drag to scroll the list; a tap that stays put picks on release
+      if (abs(x - tx0_) > 10 || abs(y - ty0_) > 10) favMoved_ = true;
+      if (favMoved_) {
+        int ms = ui::FavLayout::maxScroll(m_.favCount);
+        m_.favScroll = (int16_t)constrain(m_.favScroll - (y - favLastY_), 0, ms);
+        m_.pressed = {};
+        dirty_ = true;
+      }
+      favLastY_ = y;
+    } else if (down_.act == Act::Field && !favLong_ && now - touchDownMs_ > FAV_LONG_MS && abs(x - tx0_) < 12 && abs(y - ty0_) < 12) {
+      favLong_ = true;
+      openFavorites();
+    }
     if (gearArmed_ && Ui::hit(m_, x, y).act != Act::OpenSettings) {  // slid off the gear: cancel and drop the highlight
       gearArmed_ = false;
       m_.pressed = {};
@@ -517,6 +549,8 @@ void App::handleTouch(uint32_t now)
   } else if (!down && touching_) {
     touching_ = false;
     if (!swallow_) {
+      const bool wasFav = m_.favOpen;
+      if (wasFav && !favMoved_ && (down_.act == Act::FavPick || down_.act == Act::FavClose)) onAction(down_, false);
       if (down_.act == Act::Ptt && !cfg_.pttLatch) pttUp();
       if (down_.act == Act::OpenSettings && gearArmed_) {
         onAction(down_, false);  // lifted on the gear: open (sliding off cancels)
@@ -525,7 +559,7 @@ void App::handleTouch(uint32_t now)
       // a long sideways swipe on the main screen opens the settings, and back
       int dx = tcx_ - tx0_, dy = tcy_ - ty0_;
       bool sliderOrPtt = down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
-      if (!sliderOrPtt && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
+      if (!sliderOrPtt && !wasFav && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
         if (m_.screen == Screen::Main && dx < 0) m_.screen = Screen::Settings;
         else if (m_.screen == Screen::Settings && dx > 0) onAction({ Act::Back, 0 }, false);
       }
@@ -546,6 +580,15 @@ void App::onAction(const Hit &h, bool fromDrag)
       if (cfg_.keyBeeps) audio_.keyBeep('0');
       break;
     }
+    case Act::FavPick:
+      if (h.arg >= 0 && h.arg < m_.favCount) {
+        snprintf(m_.typed, sizeof(m_.typed), "%s", m_.fav[h.arg].node);
+        if (cfg_.keyBeeps) audio_.keyBeep('5');
+      }
+      closeFavorites();
+      break;
+    case Act::FavClose: closeFavorites(); break;
+    case Act::Field: break;  // only a long press does anything (see handleTouch)
     case Act::Connect: onConnectPressed(); break;
     case Act::Ptt: pttDown(); break;
     case Act::Mute: toggleMute(); break;
@@ -696,6 +739,110 @@ void App::stopTx()
 // ---------------------------------------------------------------------------------------------------------------------------
 // web API
 // ---------------------------------------------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// favourites
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void App::loadFavorites()
+{
+  Preferences p;
+  p.begin("wavestar", true);
+  String t = p.getString("fav", "");
+  p.end();
+  favs_.parse(t.c_str());
+}
+
+void App::saveFavorites()
+{
+  static char buf[fav::MAX * (fav::NODE_LEN + fav::LABEL_LEN + fav::SERVER_LEN + fav::DESC_LEN + fav::LOC_LEN + 8) + 1];
+  favs_.serialize(buf, sizeof(buf));
+  Preferences p;
+  p.begin("wavestar", false);
+  if (p.getString("fav", "\x01") != buf) p.putString("fav", buf);  // flash is written only when the list changed
+  p.end();
+}
+
+void App::syncFavModel()
+{
+  m_.favCount = (uint8_t)favs_.count();
+  for (int i = 0; i < favs_.count(); i++) {
+    const fav::Entry &e = favs_.at(i);
+    ui::FavRow &r = m_.fav[i];
+    snprintf(r.node, sizeof(r.node), "%s", e.node);
+    snprintf(r.label, sizeof(r.label), "%s", e.label);
+    snprintf(r.server, sizeof(r.server), "%s", e.server);
+    snprintf(r.desc, sizeof(r.desc), "%s", e.desc);
+    snprintf(r.loc, sizeof(r.loc), "%s", e.loc);
+    r.keep = e.keep;
+  }
+  int ms = ui::FavLayout::maxScroll(m_.favCount);
+  if (m_.favScroll > ms) m_.favScroll = (int16_t)ms;
+}
+
+void App::lockLandscapeForFavorites()
+{
+  ui::Orient o = orient_.current();
+  if (ui::isPortrait(o)) o = cfg_.orient == 4 ? ui::Orient::LandscapeFlip : ui::Orient::Landscape;
+  if (o != orient_.current()) setOrientation(o);
+}
+
+void App::openFavorites()
+{
+  if (m_.link != Link::Idle && m_.link != Link::Failed) return;  // while linked the digit display is the DTMF pad
+  if (favs_.count() == 0) {
+    toast("No favorites yet: nodes you connect to are added", 3000);
+    return;
+  }
+  syncFavModel();
+  m_.favScroll = 0;
+  m_.favOpen = true;
+  m_.pressed = {};
+  lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
+  dirty_ = true;
+}
+
+void App::closeFavorites()
+{
+  m_.favOpen = false;
+  m_.pressed = {};
+  dirty_ = true;
+}
+
+// A node we have just connected to has no name yet: ask the node listing, once the call has settled.
+void App::serviceNodeInfo(uint32_t now)
+{
+  if (lookupNode_[0] && (int32_t)(now - lookupAt_) >= 0) {
+    if (nodeinfo::request(lookupNode_)) lookupNode_[0] = 0;
+    else if (!fav::validNode(lookupNode_) || WiFi.status() != WL_CONNECTED) lookupNode_[0] = 0;
+    else lookupAt_ = now + 3000;  // a lookup is still running: try again shortly
+  }
+  char node[12];
+  bool ok;
+  fav::NodeInfo info;
+  if (nodeinfo::take(node, sizeof(node), ok, info) && ok && favs_.fillBlank(node, info)) {
+    saveFavorites();
+    if (m_.favOpen) syncFavModel();
+    dirty_ = true;
+  }
+}
+
+String App::favoritesText()
+{
+  static char buf[fav::MAX * (fav::NODE_LEN + fav::LABEL_LEN + fav::SERVER_LEN + fav::DESC_LEN + fav::LOC_LEN + 8) + 1];
+  favs_.serialize(buf, sizeof(buf));
+  return String(buf);
+}
+
+bool App::applyFavorites(const String &body, String &err)
+{
+  int skipped = favs_.parse(body.c_str());
+  saveFavorites();
+  if (m_.favOpen) closeFavorites();  // the open list would show the old one
+  dirty_ = true;
+  if (skipped) err = String(skipped) + " line(s) skipped (node numbers are 1 to 8 digits, no repeats)";
+  return true;
+}
 
 bool App::applyConfig(const String &body, String &err)
 {

@@ -242,6 +242,7 @@ void Ui::render(Canvas &c, const Model &m)
     case Screen::TouchTest: renderTouchTest(c, m); break;
     default: renderMain(c, m); break;
   }
+  if (m.favOpen && !m.portrait && m.screen == Screen::Main) renderFavorites(c, m);
   if (m.toast[0] && m.screen != Screen::Boot) {
     int w = Canvas::textWidth(m.toast, FONT_BODYB) + 36;
     int cw = c.width(), ch = c.height();
@@ -535,6 +536,62 @@ void Ui::renderMain(Canvas &c, const Model &m)
   }
 }
 
+void Ui::renderFavorites(Canvas &c, const Model &m)
+{
+  Rect pn = FavLayout::panel(), cl = FavLayout::close(), ls = FavLayout::list();
+  c.fillRect(0, 0, c.width(), c.height(), BG, 150);  // the screen behind steps back
+  c.shadow(pn.x, pn.y, pn.w, pn.h, 14, 8, hex(0x000000), 160);
+  c.fillRoundRect(pn.x, pn.y, pn.w, pn.h, 14, CARD);
+  c.strokeRoundRect(pn.x, pn.y, pn.w, pn.h, 14, 1.0f, EDGE);
+  c.text(pn.x + 16, pn.y + 9, "Favorites", FONT_BODYB, TEXT);
+  c.text(pn.x + 112, pn.y + 12, m.favCount ? "tap one to select it" : "empty", FONT_SMALL, FAINT);
+  bool cp = isPressed(m, Act::FavClose);
+  c.fillRoundRect(cl.x, cl.y, cl.w, cl.h, 9, cp ? EDGE : CARD2);
+  float cx = cl.x + cl.w / 2.0f, cy = cl.y + cl.h / 2.0f;
+  c.line(cx - 5, cy - 5, cx + 5, cy + 5, 2.0f, TEXT);
+  c.line(cx + 5, cy - 5, cx - 5, cy + 5, 2.0f, TEXT);
+  c.hline(pn.x + 12, ls.y - 2, pn.w - 24, EDGE);
+
+  const int rh = FavLayout::rowH();
+  const int right = ls.x + ls.w - 18;  // text stops here (the scroll bar is to the right of it)
+  c.setClip(ls.x, ls.y, ls.w, ls.h);
+  for (int i = 0; i < m.favCount && i < FAV_MAX; i++) {
+    const FavRow &r = m.fav[i];
+    int y = ls.y + i * rh - m.favScroll;
+    if (y + rh <= ls.y || y >= ls.y + ls.h) continue;
+    bool pr = m.pressed.act == Act::FavPick && m.pressed.arg == i;
+    if (pr) c.fillRoundRect(ls.x + 6, y + 2, ls.w - 12, rh - 4, 9, EDGE);
+    else if (i) c.hline(ls.x + 16, y, ls.w - 32, EDGE, 120);
+    if (r.keep) c.fillCircle(ls.x + 18.0f, y + 15.0f, 4.0f, TEAL);
+    const int tx = ls.x + 30;
+    char fit[96];
+    // line 1: node, callsign, server name, and where it is at the right
+    c.text(tx, y + 4, r.node, FONT_BODYB, TEXT);
+    ellipsize(fit, sizeof(fit), r.label, FONT_BODYB, 150);
+    c.text(tx + 96, y + 4, fit, FONT_BODYB, TEAL);
+    int locW = 0;
+    if (r.loc[0]) {
+      ellipsize(fit, sizeof(fit), r.loc, FONT_SMALL, 170);
+      locW = Canvas::textWidth(fit, FONT_SMALL);
+      c.text(right, y + 7, fit, FONT_SMALL, FAINT, Align::Right);
+    }
+    int sx = tx + 262;
+    ellipsize(fit, sizeof(fit), r.server, FONT_BODY, right - locW - (locW ? 12 : 0) - sx);
+    c.text(sx, y + 4, fit, FONT_BODY, DIM);
+    // line 2: what the node is for
+    ellipsize(fit, sizeof(fit), r.desc, FONT_SMALL, right - tx);
+    c.text(tx, y + 24, fit, FONT_SMALL, DIM);
+  }
+  c.resetClip();
+  int total = m.favCount * rh;
+  if (total > ls.h) {  // scroll bar
+    int bh = ls.h * ls.h / total < 18 ? 18 : ls.h * ls.h / total;
+    int ms = FavLayout::maxScroll(m.favCount);
+    int by = ls.y + (ms ? (ls.h - bh) * m.favScroll / ms : 0);
+    c.fillRoundRect(pn.x + pn.w - 9, by, 3, bh, 1, FAINT);
+  }
+}
+
 void Ui::renderSettings(Canvas &c, const Model &m)
 {
   const bool P = m.portrait;
@@ -623,6 +680,16 @@ Hit Ui::hit(const Model &m, int x, int y)
   }
   if (m.screen == Screen::WifiSetup) return { Act::Back, 0 };  // tap anywhere to leave
   if (m.screen != Screen::Main) return {};
+  if (m.favOpen && !m.portrait) {  // the list covers the screen: it takes every touch
+    if (FavLayout::close().contains(x, y)) return { Act::FavClose, 0 };
+    Rect ls = FavLayout::list();
+    if (ls.contains(x, y)) {
+      int row = (y - ls.y + m.favScroll) / FavLayout::rowH();
+      return row < m.favCount ? Hit{ Act::FavPick, row } : Hit{};
+    }
+    if (!FavLayout::panel().contains(x, y)) return { Act::FavClose, 0 };
+    return {};
+  }
   const bool P = m.portrait;
   const char *KEYS = MainLayout::keyChars(P);
   for (int i = 0; i < MainLayout::KEY_COUNT; i++)
@@ -632,6 +699,7 @@ Hit Ui::hit(const Model &m, int x, int y)
   if (MainLayout::mute(P).contains(x, y)) return { Act::Mute, 0 };
   if (MainLayout::connect(P).contains(x, y)) return { Act::Connect, 0 };
   if (MainLayout::gear(P).contains(x, y)) return { Act::OpenSettings, 0 };
+  if (MainLayout::field(P).contains(x, y)) return { Act::Field, 0 };
   Rect v = MainLayout::volume(P);
   if (v.contains(x, y) && x >= v.x + 24) return { Act::Volume, sliderValue(x, v.x + 30, v.w - 38) };
   return {};

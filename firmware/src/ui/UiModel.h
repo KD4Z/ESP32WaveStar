@@ -11,12 +11,21 @@ enum class Link : uint8_t { Idle, Resolving, Calling, Authenticating, Connected,
 enum class Act : uint8_t {
   None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps,
   Restart, WifiSetup,
+  Field,     // the digit display: a long press opens the favourites list
+  FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
+  FavClose,  // the list's close button, or a tap outside it
 };
 
 struct Hit {
   Act act = Act::None;
   int arg = 0;  // Key: the character; sliders: 0..100
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
+};
+
+constexpr int FAV_MAX = 16;  // = fav::MAX (checked in the app)
+struct FavRow {
+  char node[12] = "", label[16] = "", server[24] = "", desc[40] = "", loc[24] = "";
+  bool keep = false;
 };
 
 struct Model {
@@ -50,6 +59,10 @@ struct Model {
   char host[32] = "";
   char apName[33] = "";       // WifiSetup: the network the board opens
   char version[16] = "";
+  bool favOpen = false;       // the favourites list is showing over the keypad
+  uint8_t favCount = 0;
+  int16_t favScroll = 0;      // pixels the list is scrolled
+  FavRow fav[FAV_MAX];
   Hit pressed;                // the control under the finger, drawn pressed
   uint32_t nowMs = 0;         // animation clock
 };

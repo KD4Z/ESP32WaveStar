@@ -21,7 +21,10 @@ button.go{background:#15803d}button.stop{background:#b91c1c}button.pri{backgroun
 .hint{font-size:12px;color:var(--dim);margin-top:3px}.warn{background:#3d2a07;color:#fbbf24;border-radius:10px;padding:10px 14px;margin-bottom:14px;display:none}
 pre{background:#080b0f;border-radius:10px;padding:12px;overflow:auto;max-height:220px;font-size:12px;margin:0;color:#9fb0c3}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13px}.kv span:nth-child(odd){color:var(--dim)}
-#msg{margin-left:10px;font-size:13px}
+#msg,#favmsg{margin-left:10px;font-size:13px}
+table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--dim);font-weight:400;text-align:left;padding:0 4px 4px}td{padding:3px 4px}td input{padding:6px 8px;font-size:13px}
+td:nth-child(5) input{min-width:230px}
+td input[type=checkbox]{transform:scale(1.2);margin:0 0 0 6px}button.ib{padding:5px 10px;font-size:13px}
 </style></head><body><main>
 <h1>ESPWaveStar <span class="pill" id="link">&hellip;</span></h1>
 <div class="warn" id="warn">No web password is set. Anyone on your network can change these settings; set one under Device.</div>
@@ -38,6 +41,11 @@ pre{background:#080b0f;border-radius:10px;padding:12px;overflow:auto;max-height:
 <h2 style="margin-top:20px">Audio &amp; controls</h2><div class="grid" id="f_audio"></div>
 <h2 style="margin-top:20px">Device</h2><div class="grid" id="f_device"></div>
 <div class="row" style="margin-top:18px"><button class="pri" type="submit">Save</button><span id="msg"></span></div></form>
+
+<div class="card"><h2>Favorites</h2>
+<div class="hint" style="margin:-4px 0 12px">Nodes are added here when a call connects, newest first. Tick Keep to make a favorite: kept nodes stay at the top and are never dropped when the list is full (16). On the device, press and hold the digit display to open the list. Callsign, server, description and location come from the AllStarLink node listing; you can edit any of them.</div>
+<div style="overflow-x:auto"><table id="favt"></table></div>
+<div class="row" style="margin-top:12px"><button onclick="favAdd()">Add node</button><button onclick="favLook()">Look up callsigns</button><button class="pri" onclick="favSave()">Save favorites</button><span id="favmsg"></span></div></div>
 
 <div class="card"><h2>Diagnostics</h2><div class="row" style="margin-bottom:12px">
 <button onclick="cmd('loopback')">Mic &rarr; speaker test</button><button onclick="cmd('reboot')">Restart</button>
@@ -68,5 +76,21 @@ async function poll(){try{const s=kv(await(await fetch('/api/status')).text());c
 $('mutebtn').textContent=s.muted==='1'?'Unmute':'Mute';
 const rows=[['Node',s.node||'-'],['Detail',s.status||'-'],['Receiving',s.rx==='1'?'yes':'no'],['Transmitting',s.tx==='1'?'yes':'no'],['Round trip',s.rtt+' ms'],['Jitter',s.jitterMs+' ms, buffer '+s.jitterFrames+'/'+s.jitterTarget+' frames, late '+s.late+', concealed '+s.concealed],['Voice frames',s.voiceRx+' in, '+s.voiceTx+' out, '+s.retrans+' retransmits'],['Wi-Fi',s.ip+' ('+s.rssi+' dBm)'],['Registration',s.reg],['Hardware','board '+s.board+', DAC '+s.dac+', mic ADC '+s.adc+', touch '+s.touch],['Memory',s.heap+' B heap, '+s.psram+' B PSRAM'],['Uptime / version',s.uptime+' s, v'+s.version]];
 $('stat').innerHTML=rows.map(r=>`<span>${r[0]}</span><span>${r[1]}</span>`).join('');$('log').textContent=await(await fetch('/api/log')).text()}catch(e){}}
-build();$('c_authMode').onchange=sync;load();poll();setInterval(poll,1500);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+let FAV=[];const FC=['node','label','server','desc','loc'];
+function favRender(){$('favt').innerHTML='<tr><th>Keep</th><th>Node</th><th>Callsign</th><th>Server</th><th>Description</th><th>Location</th><th></th></tr>'+FAV.map((e,i)=>`<tr><td><input type="checkbox" ${e.keep?'checked':''} onchange="FAV[${i}].keep=this.checked"></td>`+FC.map(k=>`<td><input value="${esc(e[k])}" ${k==='node'?'inputmode="numeric" maxlength="8" style="width:96px"':''} oninput="FAV[${i}].${k}=this.value"></td>`).join('')+`<td style="white-space:nowrap"><button class="ib" onclick="favMove(${i},-1)">&uarr;</button> <button class="ib" onclick="favMove(${i},1)">&darr;</button> <button class="ib stop" onclick="FAV.splice(${i},1);favRender()">&times;</button></td></tr>`).join('')}
+function favMove(i,d){const j=i+d;if(j<0||j>=FAV.length)return;[FAV[i],FAV[j]]=[FAV[j],FAV[i]];favRender()}
+function favAdd(){if(FAV.length>=16){alert('The list holds 16 nodes');return}FAV.push({node:'',label:'',keep:true,server:'',desc:'',loc:''});favRender()}
+async function favLoad(){const t=await(await fetch('/api/favorites')).text();FAV=t.split('\n').filter(l=>l).map(l=>{const f=l.split('\t');return{node:f[0]||'',label:f[1]||'',keep:f[2]==='1',server:f[3]||'',desc:f[4]||'',loc:f[5]||''}});favRender()}
+function favMsg(t,ok){const m=$('favmsg');m.textContent=t;m.style.color=ok?'#22c55e':'#f08a8a'}
+async function favSave(){const b=FAV.filter(e=>e.node.trim()).map(e=>[e.node.trim(),e.label,e.keep?1:0,e.server,e.desc,e.loc].map(x=>String(x).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n')+'\n';
+const r=await fetch('/api/favorites',{method:'POST',body:b});const t=await r.text();favMsg(r.ok?(t==='ok'?'Saved':'Saved. '+t):t,r.ok);if(r.ok)favLoad()}
+// asks the AllStarLink node listing from this browser (it allows that); only empty fields are filled, nothing is saved until Save
+async function favLook(){let n=0,bad=0;favMsg('Looking up\u2026',true);
+for(const e of FAV){if(!/^\d{1,8}$/.test(e.node)||(e.label&&e.server&&e.desc&&e.loc))continue;
+try{const r=await fetch('https://stats.allstarlink.org/api/stats/'+e.node);if(!r.ok){bad++;continue}const j=(await r.json()).node||{},sv=j.server||{},t=x=>String(x||'').trim();
+const fr=t(j.node_frequency),si=t(sv.SiteName);
+if(!e.label)e.label=t(j.callsign);if(!e.server)e.server=t(sv.Server_Name);if(!e.desc)e.desc=fr&&si&&fr!==si?fr+' - '+si:(fr||si);if(!e.loc)e.loc=t(sv.Location);n++}catch(x){bad++}}
+favRender();favMsg('Looked up '+n+(bad?', '+bad+' not found':'')+'. Save to keep them.',bad===0)}
+build();$('c_authMode').onchange=sync;load();favLoad();poll();setInterval(poll,1500);
 </script></body></html>)HTML";

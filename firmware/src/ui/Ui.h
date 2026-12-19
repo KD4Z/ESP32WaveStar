@@ -32,6 +32,20 @@ struct MainLayout {
   static Rect connect(bool p) { return p ? Rect{ 90, 574, 74, 58 } : Rect{ 568, 104, 64, 60 }; }
 };
 
+// The favourites list: a panel over the whole landscape frame. The app turns the screen to landscape while it is open, so
+// there is one layout (the list needs the full 640 px for its fields).
+struct FavLayout {
+  static Rect panel() { return { 8, 8, 624, 156 }; }
+  static Rect close() { Rect r = panel(); return { r.x + r.w - 46, r.y + 4, 40, 28 }; }
+  static Rect list() { Rect r = panel(); return { r.x, r.y + 38, r.w, r.h - 40 }; }
+  static int rowH() { return 42; }
+  static int maxScroll(int n)
+  {
+    int over = n * rowH() - list().h;
+    return over > 0 ? over : 0;
+  }
+};
+
 class Ui {
  public:
   static void render(gfx::Canvas &c, const Model &m);
@@ -46,6 +60,7 @@ class Ui {
   static void renderMain(gfx::Canvas &c, const Model &m);
   static void renderSettings(gfx::Canvas &c, const Model &m);
   static void renderTouchTest(gfx::Canvas &c, const Model &m);
+  static void renderFavorites(gfx::Canvas &c, const Model &m);
 };
 
 }  // namespace ui
