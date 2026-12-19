@@ -1,0 +1,74 @@
+# Operational requirements
+
+The radioless client's operational needs, grouped as asked: configuring, authentication, audio transport, then the operator's
+controls. Each line says whether it is in the code now. **Done** = implemented and covered by host tests where it can be;
+**Done, untested on hardware** = implemented, needs the board; **Not yet** = planned.
+
+## 1. Configuring
+
+| Requirement | Status |
+|---|---|
+| Wi-Fi: first run opens a setup portal (`<hostname>` access point, page at 192.168.4.1), shown on screen with the steps | Done, untested on hardware |
+| Wi-Fi: re-open the portal from the Settings screen, or "Forget Wi-Fi" from the web page | Done (portal page served and checked on the board; Forget Wi-Fi not yet tried) |
+| First-run portal collects the Wi-Fi network and password only. Everything else (connection type, Web Transceiver or node credentials, web password) is set on the device web page, which is needed anyway | Done, untested on hardware |
+| Web page `http://<hostname>.local/` for all settings (station, calls and authentication, audio, device) | Done, untested on hardware |
+| Secrets (node password, IAX secret, web password) are write-only: never sent back, blank means keep, a "clear" box wipes | Done |
+| Input validated, whole save rejected with a message if anything is wrong (node 1-8 digits, host characters, buffer limits, registration needs node and password) | Done |
+| Settings survive restarts (NVS); changes apply at once, no reboot (host name needs one) | Done, untested on hardware |
+| Connection type toggle on the web page: Standard IAX2 (own node, IAX user/secret) or Web Transceiver / App Authentication (AllStarLink portal callsign + website password, no node needed). Portal login is stored separately from the node settings | Done, working on hardware (2026-12-18: portal sign-in, guest call and two-way audio to node 40894; node 29931 never answered, so only that one is unexplained). Token request, parsing and the NEW call are also checked on the host |
+| Volume, mic gain, brightness, talk mode, key beeps adjustable on the device | Done |
+| Remote control for testing: connect / disconnect / mute / DTMF / loopback / reboot over `POST /api/cmd`, status and log over `GET`, frame buffer over `GET /api/screen` | Done |
+| OTA update (ArduinoOTA, password = web password) | Done, untested on hardware |
+| Import/export of settings, scheduled reconnect, multiple saved nodes ("favourites") | Not yet |
+
+## 2. Authentication
+
+| Requirement | Status |
+|---|---|
+| IAX2 CallToken (current ASL requires it) | Done (host-tested against the mock) |
+| MD5 challenge/response for the IAX user and secret | Done (host-tested; MD5 against RFC 1321 vectors) |
+| Plaintext authentication only when explicitly allowed (it sends the secret in clear) | Done |
+| RSA authentication | Not yet (rarely used on ASL) |
+| Calling number = our node number, calling name = callsign, so the far node can identify and log us | Done |
+| Wrong secret / refused / busy / no answer reported on screen in words ("Authentication failed", "No response") | Done |
+| Optional registration with the ASL registry (node number + node password, HTTPS verified, refresh from the reply) | Done, **unverified against the live service**, off by default |
+| Web page protected by HTTP basic auth ("admin") when a password is set; a warning shows while none is set | Done. Plain HTTP: keep it on the LAN |
+| Secrets stored in NVS unencrypted | Known gap: enable flash encryption / NVS encryption for a hardened build |
+| TLS for the web page | Not yet |
+| Inbound calls (needs a port forward and registration) | Not yet, out of scope for v1 |
+
+## 3. Audio transport
+
+| Requirement | Status |
+|---|---|
+| IAX2 voice: ulaw, 8 kHz mono, 20 ms (160 byte) frames, full frame first then mini frames, timestamp wrap handled | Done (host-tested) |
+| Codec side at 48 kHz / 16 bit stereo, resampled 6:1 both ways with a 60 dB FIR (3.4 kHz passband) | Done (host-tested: gain, alias rejection, streaming equivalence) |
+| Jitter buffer 40-100 ms, adaptive to measured jitter, re-ordering, duplicate and late drop, one faded concealment then silence, re-base for each talk spurt, rebuffer after a stall | Done (host-tested) |
+| Pacing: the audio task is clocked by the I2S itself, the IAX task sends frames as they are produced | Done, untested on hardware |
+| Retransmission of lost signalling, VNAK on gaps, keepalive PING every 10 s, 30 s dead-peer timeout | Done (host-tested including 25 % loss) |
+| Keying: RADIO_KEY before voice, RADIO_UNKEY after the last frame; remote key/unkey drives the RX indicator | Done (host-tested) |
+| DTMF frames to the node while linked (keypad), generator and Goertzel detector for local tones | Done (host-tested) |
+| Transmit time-out timer (default 180 s, as on a repeater) | Done |
+| Echo control: speaker silent while keyed (half duplex) | Done. Full duplex needs AEC or a headset: Not yet |
+| Levels: RX/TX meter, DC blocker, limiter before ulaw | Done (no AGC) |
+| Wi-Fi power save off (adds jitter) | Done |
+| Other codecs (GSM, G.726), VOX | Not yet |
+
+## 4. Operator controls (the UX brief)
+
+| Requirement | Status |
+|---|---|
+| Node number entry on a touch keypad (digits, backspace; long-press backspace clears) | Done |
+| Connect / Disconnect button; becomes Cancel while calling, Redial when empty and a last node exists | Done |
+| TALK (PTT) button: hold to talk or latch (setting); the BOOT button on the back works as a hardware talk key | Done |
+| MUTE button: a brief mic mute. The mic sends silence, TALK still keys and a transmission in progress stays keyed (for a sneeze or a siren, latch mode, testing); the speaker is never muted by it | Done (host-built; not yet tried on the board) |
+| Link state, node, timer, round trip, RX/TX state and level always visible; while keyed a larger TX meter with peak hold and a "Speak up / Good level / Too loud" verdict | Done (checked on the board) |
+| Keypad 1-9 0 * # and the DTMF letters A-D (amber, active once connected) | Done (DTMF checked against the mock hub) |
+| Orientation: the motion sensor (QMI8658) turns the UI between landscape, flipped landscape and both portraits; touch follows; `orient` setting forces one | Done (checked on the board in all four positions) |
+| While linked, the keypad sends DTMF (for app_rpt functions) and shows what was sent | Done |
+| Volume slider on the main screen; settings screen for mic gain, brightness, talk mode, beeps | Done |
+| Touch feedback: pressed state on every control, optional key beeps, connect and disconnect chimes | Done |
+| Touch edge correction: the last ~25 px right and ~30 px bottom of the panel report a fixed count; `hw/TouchMap.h` maps them to just inside the controls. Touch test (31 crosses) for re-measuring | Done (checked on the board: Hold/Latch and Key beeps toggles respond) |
+| Messages for refusals ("Connect to a node first", "Letters are only sent once connected", ...) | Done |
+| Screen dims after 2 minutes idle (not while linked), any touch wakes it and is not also pressed; PWR tap = screen off/on, PWR hold = power off | Done, untested on hardware |
+| One-handed single-touch limits: Talk and Mute cannot be held together (single-touch panel); use latch mode or the BOOT key | Known limit |

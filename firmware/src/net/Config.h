@@ -1,0 +1,47 @@
+#pragma once
+// Everything the user can configure, kept in NVS (Preferences namespace "wavestar") and edited from the web page as
+// key=value text. Secrets (node password, IAX secret, web password) are never sent back to the browser: they are write-only,
+// an empty value on save means "keep".
+#include <Arduino.h>
+
+struct Config {
+  // station
+  char callsign[16] = "";
+  char node[12] = "";            // our AllStar node number: the calling number on every call
+  char nodePassword[48] = "";    // password of that node on allstarlink.org (only for registration)
+  // how a call is authenticated
+  uint8_t authMode = 0;          // 0 = standard IAX2 (own node, IAX user/secret), 1 = Web Transceiver / App Authentication (portal login, no node)
+  char aslUser[24] = "";         // WT mode: AllStarLink portal callsign (the website login, not the station callsign above)
+  char aslPass[65] = "";         // WT mode: AllStarLink website password
+  char clientId[40] = "";        // WT mode: UUIDv4 made once per installation (ASL002 `client-id`)
+  // how a call is made
+  char iaxUser[32] = "radio";    // IAX user on the far node ("radio" is the usual public-node user)
+  char iaxSecret[48] = "";       // its secret, blank when the node does not ask
+  bool allowPlaintext = false;   // accept plaintext-only authentication (sends the secret unencrypted)
+  char hubHost[48] = "";         // optional host[:port]: call this server for every node instead of looking the node up
+  char defaultNode[12] = "";     // pre-filled for Redial
+  char dirDomain[40] = "nodes.allstarlink.org";
+  bool registerAsl = false;      // tell the ASL registry our address, so other nodes can find us
+  // audio and controls
+  uint8_t volume = 60, micGain = 50, micChannel = 2;  // micChannel: 0 = MIC1, 1 = MIC2, 2 = both
+  bool pttLatch = false, keyBeeps = true;
+  uint16_t txTimeoutS = 180;     // time-out timer: unkey after this long (0 = off)
+  uint8_t jitterMin = 2, jitterMax = 5;  // receive buffer depth in 20 ms frames
+  // device
+  uint8_t brightness = 80;
+  uint8_t orient = 0;            // 0 = follow the motion sensor, 1 landscape, 2 portrait, 3 portrait flipped, 4 landscape flipped
+  uint8_t imuRot = 0;            // sensor mounting: turn its x/y axes by this many quarter turns (0..3)
+  uint16_t dimSeconds = 120;     // dim the screen after this long without touch (0 = never)
+  char hostname[32] = "";        // mDNS / Wi-Fi name; empty = espwavestar-<mac>
+  char adminPass[32] = "";       // HTTP basic-auth password for the web page ("admin"); empty = open
+
+  void load();
+  void save() const;
+  // key=value lines. masked: secrets are replaced by a `<key>_set=0|1` flag.
+  String toText(bool masked) const;
+  // Applies key=value lines (unknown keys ignored). False with a message on invalid input; nothing is changed then.
+  bool apply(const String &text, String &err);
+  String effectiveHostname() const;
+  static bool validNode(const char *s);  // 1..8 digits
+  static constexpr uint8_t AUTH_NODE = 0, AUTH_WT = 1;
+};

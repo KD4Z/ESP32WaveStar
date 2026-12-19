@@ -1,0 +1,104 @@
+# ESPWaveStar
+
+An AllStarLink **radioless node client** for the Waveshare **ESP32-S3-Touch-LCD-3.49**: a touch keypad, TALK and MUTE buttons, and
+IAX2 voice over Wi-Fi through the board's own microphones and speaker. Type a node number, press Connect, press and hold TALK.
+
+![main screen](docs/screens/main_connected.png)
+
+## Status
+
+The firmware runs on the board: display, touch, both microphones, speaker, Wi-Fi, the web page and the motion sensor work, and a full
+call (CallToken, MD5 authentication, DTMF, keying, voice both ways with echo) has been made against the **mock hub**
+(`tools/mock_asl_hub.py`). **Nothing has talked to a real AllStarLink node yet**, and the first-run Wi-Fi portal, registration and
+the audio quality over a real link are still untested. `docs/RESEARCH.md` ends with the checklist; `docs/REQUIREMENTS.md` says which
+requirement is done and which is untested on hardware; `docs/TODO.md` lists what is planned next.
+
+## Quick start
+
+```bash
+./build.sh                 # compile (needs arduino-cli, esp32:esp32@3.3.12)
+./build.sh /dev/ttyACM0    # compile and flash over USB
+```
+**Flashing replaces whatever is on the board** (for example Phosphor); there is no backup step.
+
+First boot opens a Wi-Fi network named `espwavestar-xxxx` (the screen shows the steps): join it, open `http://192.168.4.1`, choose your
+network, and fill in callsign, node number and a web password. Then browse to `http://espwavestar-xxxx.local/` for everything else
+(IAX user and secret, a fixed hub, audio, registration).
+
+## Using it
+
+| Control | Does |
+|---|---|
+| keypad + **Connect** | calls the node (Redial when the field is empty); becomes **Cancel** while calling and **Disconnect** while linked |
+| **TALK** | hold to talk (or tap to latch, see Settings); the **BOOT** button on the back is a second talk key |
+| **Mute** | a brief mic mute: the microphone sends silence but TALK keeps working and a transmission in progress stays keyed (latch mode: hide a sneeze or a passing siren without dropping the channel); the speaker is not affected |
+| keypad while linked | sends DTMF to the node (`*3` + node number on a hub, for example); **A B C D** are DTMF letters, active once connected |
+| backspace | one digit; hold to clear |
+| gear, or swipe left | Settings: speaker, microphone, brightness, talk mode, key beeps, Wi-Fi setup, restart |
+| **PWR** (back) | tap: screen off/on, hold 3 s: power off on battery |
+| turn the board | the screen follows the motion sensor: landscape either way, or upright (portrait) either way |
+
+Settings worth knowing (web page or `POST /api/config`): `orient` (0 follow the sensor, 1 landscape, 2 portrait, 3 portrait flipped,
+4 landscape flipped), `micChannel`, `micGain`, `txTimeoutS`, `hubHost` (call one server for every node).
+
+## Screens
+
+All images are rendered by the same drawing code the board runs (`tools/ui_preview.cpp`), at the panel's 640x172 (landscape) and
+172x640 (portrait).
+
+### Landscape
+
+| Image | What it shows |
+|---|---|
+| ![idle](docs/screens/main_idle.png) | **Idle.** Nothing typed and no earlier call: Connect is dimmed, the keypad letters are dimmed because they only work once connected. |
+| ![typed](docs/screens/main_typed.png) | **Node number typed.** The field shows the digits and a blinking cursor; Connect turns green. |
+| ![redial](docs/screens/main_redial.png) | **Redial.** The last node is shown faint in the field and the button reads Redial. |
+| ![calling](docs/screens/main_calling.png) | **Calling.** The status card pulses while the node is looked up and authenticated; the button becomes Cancel. |
+| ![connected](docs/screens/main_connected.png) | **Connected.** Link time and round trip in the card, the keypad now sends DTMF and the letters A-D are amber, TALK is lit. |
+| ![rx](docs/screens/main_rx.png) | **Receiving.** The far end is keyed: the card meter follows the incoming audio and TALK shows "channel busy". |
+| ![tx](docs/screens/main_tx.png) | **On air.** TALK is red and pulses; the card shows the larger transmit meter with a peak marker and the verdict line (here "Good level"). |
+| ![quiet](docs/screens/main_tx_quiet.png) | **Transmit, too quiet.** Low level and peak: the verdict says "Speak up". |
+| ![txmuted](docs/screens/main_tx_muted.png) | **On air, microphone muted.** Still keyed (TALK stays red), but the meter is flat, the verdict reads "Mic muted" and only silence goes out. |
+| ![clip](docs/screens/main_tx_clip.png) | **Transmit, clipping.** The peak reached full scale: the verdict says "Too loud". |
+| ![muted](docs/screens/main_muted_dtmf.png) | **Microphone muted, DTMF typed.** Mute is amber and reads "Mic off", TALK is still usable and would send silence, the speaker volume is untouched; the field shows the tones sent so far (`*31999`). |
+| ![failed](docs/screens/main_failed.png) | **Failed call.** The card names the reason ("Authentication failed"). |
+| ![toast](docs/screens/main_pressed_toast.png) | **Pressed key and a message.** Every control shows a pressed state; refusals appear as a toast at the bottom. |
+| ![settings](docs/screens/settings.png) | **Settings.** Speaker, microphone and brightness sliders, hold or latch talk mode, key beeps, Wi-Fi setup and restart. |
+| ![wifiopen](docs/screens/settings_wifi_opening.png) | **Wi-Fi setup tapped.** The button turns teal and reads "Opening…" at once, because the portal takes a moment to start. |
+| ![wifi](docs/screens/wifi_setup.png) | **Wi-Fi setup.** The three steps for joining the board's own network and choosing yours. |
+| ![touch](docs/screens/touch_test.png) | **Touch test** (started from the web API, `touchtest`). A cross to tap in 31 places; used to measure the panel, see `docs/TOUCH.md`. |
+| ![boot](docs/screens/boot.png) | **Boot.** Shown while the audio, Wi-Fi and services start. |
+
+### Portrait (board held upright)
+
+| Image | What it shows |
+|---|---|
+| ![idle](docs/screens/p_main_idle.png) | **Idle**, with the classic 4x4 telephone pad: the letters A-D sit in the right-hand column. |
+| ![typed](docs/screens/p_main_typed.png) | **Node number typed** and a key pressed. |
+| ![connected](docs/screens/p_main_connected.png) | **Connected.** Status card on top, DTMF pad, TALK, the volume slider and Mute / Disconnect at the bottom. |
+| ![muted](docs/screens/p_main_muted.png) | **Microphone muted** in portrait (not keyed). |
+| ![rx](docs/screens/p_main_rx.png) | **Receiving** while DTMF is being sent. |
+| ![tx](docs/screens/p_main_tx.png) | **On air** with the transmit meter and verdict. |
+| ![settings](docs/screens/p_settings.png) | **Settings**, stacked for the narrow screen. |
+| ![wifi](docs/screens/p_wifi_setup.png) | **Wi-Fi setup**, one step under another. |
+| ![boot](docs/screens/p_boot.png) | **Boot.** |
+
+## Tests (no board needed)
+
+```bash
+test/run_all.sh                                # unit tests + IAX2 client vs. mock hub + UI renders
+tools/mock_asl_hub.py --port 4569 --secret x   # a stand-in node on your LAN to point the device at (hubHost)
+```
+
+## Layout
+
+`firmware/` sketch and sources, `docs/` (`RESEARCH.md` final research and decisions, `REQUIREMENTS.md`, `ARCHITECTURE.md`),
+`test/` host tests, `tools/` mock hub, UI preview, font generator. `docs/TOUCH.md` has the touch panel measurements and the correction.
+
+## Provenance and licence
+
+Hardware code is written from the vendor schematics and datasheets and Espressif's APIs; the sibling project Phosphor was used
+only to learn what the board needs, not as a source of code (see `docs/PROVENANCE.md`). The AXS15231B panel driver under
+`firmware/src/hw/ExternLib` is Espressif's (Apache-2.0, headers kept), and the codec register sequences follow Espressif's
+`esp_codec_dev` (Apache-2.0). `net/Https.h` is the author's own code. Fonts are generated from Liberation Sans (SIL OFL 1.1).
+No licence file has been added yet.

@@ -1,0 +1,115 @@
+#pragma once
+// The application: wires the hardware, the audio engine, the IAX2 session, Wi-Fi and the web page to the touch UI.
+#include <Arduino.h>
+#include <WiFiManager.h>
+#include <memory>
+#include "../hw/AudioIo.h"
+#include "../hw/Buttons.h"
+#include "../hw/Codecs.h"
+#include "../hw/Display.h"
+#include "../hw/Expander.h"
+#include "../hw/Battery.h"
+#include "../hw/I2cBus.h"
+#include "../hw/Imu.h"
+#include "../hw/TouchPanel.h"
+#include "../net/Config.h"
+#include "../net/WebUi.h"
+#include "../ui/Ui.h"
+#include "AudioEngine.h"
+#include "IaxSession.h"
+
+namespace app {
+
+class App : public web::Api {
+ public:
+  void setup();
+  void loop();
+
+  // web::Api
+  String statusText() override;
+  String logText() override { return session_.logText(); }
+  String configText() override { return cfg_.toText(true); }
+  bool applyConfig(const String &body, String &err) override;
+  bool command(const String &name, const String &arg, String &reply) override;
+  const char *adminPassword() override { return cfg_.adminPass; }
+  const uint16_t *frame() override { return fb_; }
+
+ private:
+  // bring-up
+  void initHardware();
+  void startWifi(bool forcePortal);
+  void startServices();
+  void applyAudioConfig();
+  // loop pieces
+  void handleTouch(uint32_t now);
+  void handleButtons(uint32_t now);
+  void syncModel(uint32_t now);
+  void render(uint32_t now);
+  void onAction(const ui::Hit &h, bool fromDrag);
+  void updateOrientation(uint32_t now);
+  void toggleMute();
+  void touchTestBegin();
+  void touchTestSample(bool down);
+  String touchTestResult() const;
+  void setOrientation(ui::Orient o);
+  void onKey(char c);
+  void onConnectPressed();
+  void pttDown();
+  void pttUp();
+  void startTx();
+  void stopTx();
+  void toast(const char *msg, uint32_t ms = 1800);
+  void setBacklightFor(uint32_t now);
+  void openPortal();
+  void closePortal();
+  int wifiBars() const;
+
+  Config cfg_;
+  hw::I2cBus *i2c_ = nullptr;
+  hw::Expander expander_;
+  hw::Display display_;
+  hw::TouchPanel touch_;
+  hw::Imu imu_;
+  hw::Battery battery_;
+  ui::OrientTracker orient_;
+  uint32_t lastImuMs_ = 0;
+  float imuG_[3] = {};
+  hw::Buttons buttons_;
+  hw::AudioIo audioIo_;
+  hw::Es8311 dac_;
+  hw::Es7210 adc_;
+  AudioEngine audio_;
+  IaxSession session_;
+  web::WebUi web_;
+  std::unique_ptr<WiFiManager> wm_;
+  uint16_t *fb_ = nullptr;
+  ui::Model m_;
+  bool portal_ = false, portalNeedsSave_ = false, portalSaved_ = false, servicesUp_ = false, dirty_ = true;
+  uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, lastWifiRetry_ = 0;
+  // touch
+  bool touching_ = false, swallow_ = false, gearArmed_ = false, needLift_ = true;
+  int tx0_ = 0, ty0_ = 0, tcx_ = 0, tcy_ = 0;
+  uint32_t touchDownMs_ = 0, lastTouchPoll_ = 0;
+  ui::Hit down_, lastHit_;
+  // touch test (measures the controller's raw counts against known targets; see docs/TOUCH.md)
+  static constexpr int TT_MAX = 40;
+  struct TtPoint { int16_t x, y; int16_t rawAlong, rawAcross; uint8_t n; };
+  TtPoint tt_[TT_MAX] = {};
+  int ttCount_ = 0, ttDone_ = 0;
+  long ttSumA_ = 0, ttSumC_ = 0;
+  int ttSamples_ = 0;
+  uint32_t pendingPortalAt_ = 0, pendingRestartAt_ = 0;
+  uint32_t touchDowns_ = 0, lastTouchXY_ = 0;  // diagnostics: shown in /api/status
+  bool bsClearDone_ = false;
+  // call state
+  bool muted_ = false, tx_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, cfgDirty_ = false;
+  uint32_t txStartMs_ = 0, mictestUntil_ = 0;
+  int peakHold_ = 0; uint32_t peakAt_ = 0, clipAt_ = 0;  // TX meter peak hold and clip lamp
+  ui::Link prevLink_ = ui::Link::Idle;
+  SessionSnapshot snap_;
+  char lastNode_[12] = "";
+  int rssiDbm_ = 0;
+  uint32_t seqSeen_ = 0;
+};
+
+}  // namespace app

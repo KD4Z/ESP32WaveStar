@@ -1,0 +1,39 @@
+#pragma once
+// HTTP page and API for configuration and remote control, on port 80 once Wi-Fi is up:
+//   GET  /                the page            GET  /api/config   key=value (secrets masked)
+//   POST /api/config      key=value lines     GET  /api/status   key=value
+//   POST /api/cmd         name=..&arg=..      GET  /api/log      text
+//   GET  /api/screen      raw RGB565 640x172 (tools/ppm2png.py --raw565)
+// Protected by HTTP basic auth ("admin" + the web password) when a password is set. Plain HTTP: keep it on the LAN.
+#include <Arduino.h>
+#include <WebServer.h>
+
+namespace web {
+
+class Api {
+ public:
+  virtual ~Api() {}
+  virtual String statusText() = 0;
+  virtual String logText() = 0;
+  virtual String configText() = 0;
+  virtual bool applyConfig(const String &body, String &err) = 0;
+  virtual bool command(const String &name, const String &arg, String &reply) = 0;
+  virtual const char *adminPassword() = 0;
+  virtual const uint16_t *frame() = 0;
+};
+
+class WebUi {
+ public:
+  void begin(Api &api);
+  void stop();
+  void handle();
+  bool running() const { return running_; }
+
+ private:
+  bool authorized();
+  WebServer server_{80};
+  Api *api_ = nullptr;
+  bool routes_ = false, running_ = false;
+};
+
+}  // namespace web

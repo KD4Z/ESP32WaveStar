@@ -1,0 +1,800 @@
+#include "App.h"
+#include <ArduinoOTA.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include "../hw/TouchMap.h"
+#include "../hw/Battery.h"
+#include "../net/Registration.h"
+#include "../net/AppAuth.h"
+
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
+
+namespace app {
+
+using namespace ui;
+
+static constexpr int KEY_BS_CLEAR_MS = 700;
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// bring-up
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void App::initHardware()
+{
+  i2c_ = new hw::I2cBus(pins::I2C_SCL, pins::I2C_SDA, 0);
+  expander_.begin(*i2c_);
+  display_.begin(expander_);
+  fb_ = (uint16_t *)ps_calloc((size_t)W * H, sizeof(uint16_t));
+  buttons_.begin();
+  buttons_.armHold(hw::Buttons::Pwr, 3000);
+  touch_.begin();
+  imu_.begin(*i2c_);
+  battery_.begin(pins::BATTERY_ADC, 3.0f);
+  battery_.poll(millis());
+}
+
+void App::setup()
+{
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);  // never wait for a USB reader: a full, unread CDC buffer would otherwise stall every print (and the loop)
+  cfg_.load();
+  if (appauth::ensureClientId(cfg_)) cfg_.save();  // the installation id for Web Transceiver sign-in, made once
+  initHardware();
+  m_.screen = Screen::Boot;
+  snprintf(m_.version, sizeof(m_.version), "%s", FW_VERSION);
+  snprintf(m_.status, sizeof(m_.status), "Starting\u2026");
+  render(millis());
+  display_.setBacklight(cfg_.brightness);
+
+  // audio: the I2S clocks must run before the codecs are configured
+  audioIo_.begin();
+  delay(30);
+  dac_.begin(*i2c_);
+  adc_.begin(*i2c_);
+  Serial.printf("audio: i2s %d, es8311 %d, es7210 %d\n", audioIo_.ok(), dac_.ok(), adc_.ok());
+  audio_.begin(audioIo_, dac_, adc_, expander_);
+  applyAudioConfig();
+  session_.begin(audio_, &cfg_);
+  registration::begin(&cfg_);
+
+  Preferences p;
+  p.begin("wavestar", true);
+  snprintf(lastNode_, sizeof(lastNode_), "%s", p.getString("last", cfg_.defaultNode).c_str());
+  p.end();
+
+  snprintf(m_.status, sizeof(m_.status), "Connecting to Wi-Fi\u2026");
+  render(millis());
+  startWifi(false);
+  lastActivity_ = millis();
+}
+
+void App::applyAudioConfig()
+{
+  audio_.setVolume(cfg_.volume);
+  audio_.setMicGain(cfg_.micGain);
+  audio_.setMicChannel(cfg_.micChannel);
+  audio_.jitter.configure(cfg_.jitterMin, cfg_.jitterMax);
+  m_.volume = cfg_.volume;
+  m_.micGain = cfg_.micGain;
+  m_.brightness = cfg_.brightness;
+  m_.pttLatch = cfg_.pttLatch;
+  m_.keyBeeps = cfg_.keyBeeps;
+}
+
+void App::startWifi(bool forcePortal)
+{
+  String host = cfg_.effectiveHostname();
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(host.c_str());
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);  // power-save modes add tens of ms of jitter to every packet
+
+  wm_.reset(new WiFiManager());
+  wm_->setDebugOutput(false);  // its log lines are chatty and every one goes through Serial
+  wm_->setTitle("ESPWaveStar setup");
+  wm_->setHostname(host.c_str());
+  wm_->setConnectTimeout(20);
+  wm_->setConfigPortalTimeout(wm_->getWiFiIsSaved() ? 180 : 0);  // never configured: wait for ever
+  wm_->setConfigPortalBlocking(false);
+  wm_->setSaveConfigCallback([this]() { portalSaved_ = true; });
+  if (forcePortal) wm_->resetSettings();
+
+  char ap[33];
+  snprintf(ap, sizeof(ap), "%s", host.c_str());
+  snprintf(m_.apName, sizeof(m_.apName), "%s", ap);
+  if (forcePortal) {
+    openPortal();
+    return;
+  }
+  if (wm_->autoConnect(ap)) {
+    startServices();
+    m_.screen = Screen::Main;
+  } else {
+    portal_ = true;  // autoConnect left the portal running
+    m_.screen = Screen::WifiSetup;
+  }
+}
+
+void App::openPortal()
+{
+  web_.stop();
+  servicesUp_ = false;
+  char ap[33];
+  snprintf(ap, sizeof(ap), "%s", cfg_.effectiveHostname().c_str());
+  snprintf(m_.apName, sizeof(m_.apName), "%s", ap);
+  portalNeedsSave_ = WiFi.status() == WL_CONNECTED;
+  portalSaved_ = false;
+  wm_->startConfigPortal(ap);
+  portal_ = true;
+  m_.screen = Screen::WifiSetup;
+}
+
+void App::closePortal()
+{
+  if (wm_ && wm_->getConfigPortalActive()) wm_->stopConfigPortal();
+  portal_ = false;
+  if (WiFi.status() == WL_CONNECTED) startServices();
+  m_.screen = Screen::Main;
+}
+
+void App::startServices()
+{
+  if (servicesUp_) return;
+  String host = cfg_.effectiveHostname();
+  MDNS.begin(host.c_str());
+  MDNS.addService("http", "tcp", 80);
+  web_.begin(*this);
+  ArduinoOTA.setHostname(host.c_str());
+  if (cfg_.adminPass[0]) ArduinoOTA.setPassword(cfg_.adminPass);
+  ArduinoOTA.begin();
+  servicesUp_ = true;
+  snprintf(m_.host, sizeof(m_.host), "%s.local", host.c_str());
+  Serial.printf("online: http://%s.local  %s\n", host.c_str(), WiFi.localIP().toString().c_str());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// loop
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void App::loop()
+{
+  uint32_t now = millis();
+  buttons_.poll(now);
+  handleButtons(now);
+  handleTouch(now);
+
+  if (portal_) {
+    wm_->process();
+    // done once we are online, but when the portal was opened by hand while already online, wait for a save
+    if (WiFi.status() == WL_CONNECTED && (!portalNeedsSave_ || portalSaved_ || !wm_->getConfigPortalActive())) closePortal();
+  } else if (WiFi.status() == WL_CONNECTED) {
+    if (!servicesUp_) startServices();
+    web_.handle();
+    ArduinoOTA.handle();
+  } else if (now - lastWifiRetry_ > 15000) {
+    lastWifiRetry_ = now;
+    WiFi.begin();  // retries the saved network
+  }
+
+  if (now - lastSensors_ > 3000) {
+    lastSensors_ = now;
+    battery_.poll(now);
+    rssiDbm_ = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+  }
+  if (cfgDirty_ && !touching_ && m_.screen == Screen::Main) {
+    cfgDirty_ = false;
+    cfg_.save();
+  }
+  if (mictestUntil_ && (int32_t)(now - mictestUntil_) >= 0) {
+    mictestUntil_ = 0;
+    if (!tx_) audio_.setTx(false);
+  }
+  // transmit time-out timer
+  if (tx_ && cfg_.txTimeoutS && (int32_t)(now - txStartMs_) > (int32_t)(cfg_.txTimeoutS * 1000UL)) {
+    stopTx();
+    toast("Transmit time-out");
+  }
+  if (pendingRestartAt_ && (int32_t)(now - pendingRestartAt_) >= 0) ESP.restart();
+  if (pendingPortalAt_ && (int32_t)(now - pendingPortalAt_) >= 0) {
+    pendingPortalAt_ = 0;
+    openPortal();
+    m_.wifiOpening = false;
+  }
+  updateOrientation(now);
+  syncModel(now);
+  setBacklightFor(now);
+  render(now);
+  vTaskDelay(pdMS_TO_TICKS(4));
+}
+
+int App::wifiBars() const
+{
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  int r = rssiDbm_;
+  return r > -55 ? 4 : (r > -65 ? 3 : (r > -75 ? 2 : (r > -85 ? 1 : 0)));
+}
+
+// The sensor reports along its own axes; imuRot turns them to the landscape frame (x right, y down). A resting sensor reads
+// +1 g toward the sky, so an upright landscape screen shows gy = -1.
+void App::updateOrientation(uint32_t now)
+{
+  if (m_.screen == Screen::TouchTest) {  // the targets are in landscape coordinates
+    if (orient_.current() != ui::Orient::Landscape) setOrientation(ui::Orient::Landscape);
+    return;
+  }
+  if (cfg_.orient) {
+    static const ui::Orient forced[5] = { ui::Orient::Landscape, ui::Orient::Landscape, ui::Orient::Portrait,
+                                          ui::Orient::PortraitFlip, ui::Orient::LandscapeFlip };
+    if (orient_.current() != forced[cfg_.orient]) setOrientation(forced[cfg_.orient]);
+    return;
+  }
+  if (now - lastImuMs_ < 50 || !imu_.present()) return;
+  lastImuMs_ = now;
+  float ax, ay, az;
+  if (!imu_.read(ax, ay, az)) return;
+  imuG_[0] = ax; imuG_[1] = ay; imuG_[2] = az;
+  // The sensor's x axis points to the left edge of the landscape strip (calibrated on the board), so mirror it first.
+  float bx = -ax, by = ay, gx, gy;
+  switch (cfg_.imuRot & 3) {
+    case 1: gx = by; gy = -bx; break;
+    case 2: gx = -bx; gy = -by; break;
+    case 3: gx = -by; gy = bx; break;
+    default: gx = bx; gy = by; break;
+  }
+  ui::Orient before = orient_.current();
+  if (orient_.update(gx, gy, now) != before) setOrientation(orient_.current());
+}
+
+void App::setOrientation(ui::Orient o)
+{
+  orient_.force(o);
+  m_.portrait = ui::isPortrait(o);
+  m_.pressed = {};
+  down_ = {};
+  if (touching_) swallow_ = true;  // a finger already down must not act on the new layout
+  dirty_ = true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// touch test: targets along the middle row and the middle column (the squash at the edges is what we measure), then four
+// off-axis points to check the two axes are independent. Each tap is averaged from touch-down to lift.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void App::touchTestBegin()
+{
+  static const int16_t XS[] = { 12, 30, 55, 80, 160, 240, 320, 400, 480, 520, 545, 570, 590, 605, 620, 632 };
+  static const int16_t YS[] = { 8, 20, 35, 50, 70, 100, 120, 135, 148, 158, 165 };
+  ttCount_ = 0;
+  for (int16_t x : XS) tt_[ttCount_++] = { x, 86, 0, 0, 0 };
+  for (int16_t y : YS) tt_[ttCount_++] = { 320, y, 0, 0, 0 };
+  tt_[ttCount_++] = { 30, 30, 0, 0, 0 };
+  tt_[ttCount_++] = { 610, 30, 0, 0, 0 };
+  tt_[ttCount_++] = { 610, 150, 0, 0, 0 };
+  tt_[ttCount_++] = { 30, 150, 0, 0, 0 };
+  ttDone_ = ttSamples_ = 0;
+  ttSumA_ = ttSumC_ = 0;
+  m_.ttTotal = ttCount_;
+  m_.ttIndex = 0;
+  m_.ttX = tt_[0].x;
+  m_.ttY = tt_[0].y;
+  m_.toast[0] = 0;
+  m_.pressed = {};
+  touching_ = false;
+  m_.screen = Screen::TouchTest;
+  dirty_ = true;
+}
+
+void App::touchTestSample(bool down)
+{
+  if (down) {
+    touching_ = true;
+    ttSumA_ += touch_.rawAlong;
+    ttSumC_ += touch_.rawAcross;
+    ttSamples_++;
+    return;
+  }
+  if (!touching_) return;
+  touching_ = false;
+  if (ttSamples_ < 3) {  // a brush, not a tap
+    ttSamples_ = 0;
+    ttSumA_ = ttSumC_ = 0;
+    return;
+  }
+  TtPoint &p = tt_[ttDone_];
+  p.rawAlong = (int16_t)(ttSumA_ / ttSamples_);
+  p.rawAcross = (int16_t)(ttSumC_ / ttSamples_);
+  p.n = (uint8_t)min(ttSamples_, 255);
+  ttSamples_ = 0;
+  ttSumA_ = ttSumC_ = 0;
+  if (++ttDone_ >= ttCount_) {
+    m_.screen = Screen::Main;
+    toast("Touch test done");
+  } else {
+    m_.ttIndex = ttDone_;
+    m_.ttX = tt_[ttDone_].x;
+    m_.ttY = tt_[ttDone_].y;
+    if (cfg_.keyBeeps) audio_.keyBeep('5');
+  }
+  dirty_ = true;
+}
+
+// One line per target: where it was (landscape x,y), what the controller said (along, across) and the counts we expect from a
+// perfect panel (639 - x, 171 - y).
+String App::touchTestResult() const
+{
+  String s = "target_x,target_y,raw_along,raw_across,expect_along,expect_across,samples,mapped_x,mapped_y\n";
+  for (int i = 0; i < ttDone_; i++) {
+    int mx, my;
+    hw::touchToPixel(tt_[i].rawAlong, tt_[i].rawAcross, mx, my);
+    s += String(tt_[i].x) + "," + tt_[i].y + "," + tt_[i].rawAlong + "," + tt_[i].rawAcross + "," + (639 - tt_[i].x) + "," +
+         (171 - tt_[i].y) + "," + tt_[i].n + "," + mx + "," + my + "\n";
+  }
+  return s;
+}
+
+void App::syncModel(uint32_t now)
+{
+  snap_ = session_.snapshot();
+  Link prev = prevLink_;
+  if (snap_.link != prev) {
+    prevLink_ = snap_.link;
+    if (snap_.link == Link::Connected) {
+      audio_.setSpeakerWanted(true);
+      if (cfg_.keyBeeps) audio_.chime(true);
+      snprintf(lastNode_, sizeof(lastNode_), "%s", snap_.node);
+      Preferences p;
+      p.begin("wavestar", false);
+      p.putString("last", lastNode_);
+      p.end();
+      m_.typed[0] = 0;
+    } else if (prev == Link::Connected) {
+      audio_.setSpeakerWanted(false);
+      if (tx_) stopTx();
+      if (cfg_.keyBeeps) audio_.chime(false);
+      m_.typed[0] = 0;
+    }
+    dirty_ = true;
+  }
+  m_.link = snap_.link;
+  snprintf(m_.node, sizeof(m_.node), "%s", snap_.node);
+  snprintf(m_.status, sizeof(m_.status), "%s", snap_.status);
+  snprintf(m_.lastNode, sizeof(m_.lastNode), "%s", lastNode_);
+  m_.rx = snap_.rx;
+  m_.tx = tx_;
+  m_.muted = muted_;
+  m_.level = (uint8_t)(tx_ ? audio_.txLevel() : audio_.rxLevel());
+  if (tx_) {
+    int pk = audio_.txPeak();
+    if (pk >= peakHold_ || now - peakAt_ > 1200) { peakHold_ = pk; peakAt_ = now; }
+    if (audio_.takeTxClip()) clipAt_ = now ? now : 1;
+  } else {
+    peakHold_ = 0;
+    clipAt_ = 0;
+    audio_.takeTxClip();
+  }
+  m_.peak = (uint8_t)peakHold_;
+  m_.clip = clipAt_ && now - clipAt_ < 1500;
+  m_.connectedSec = snap_.link == Link::Connected ? (now - snap_.connectedSinceMs) / 1000 : 0;
+  m_.rttMs = snap_.rttMs;
+  m_.wifiBars = (int8_t)wifiBars();
+  m_.battPct = (int8_t)battery_.percent();
+  m_.charging = battery_.charging();
+  m_.nowMs = now;
+  if (WiFi.status() == WL_CONNECTED) snprintf(m_.ip, sizeof(m_.ip), "%s", WiFi.localIP().toString().c_str());
+  else m_.ip[0] = 0;
+  if (toastUntil_ && (int32_t)(now - toastUntil_) >= 0) {
+    toastUntil_ = 0;
+    m_.toast[0] = 0;
+  }
+}
+
+void App::render(uint32_t now)
+{
+  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot;
+  uint32_t interval = active ? 50 : 200;
+  if (!dirty_ && now - lastRender_ < interval) return;
+  dirty_ = false;
+  lastRender_ = now;
+  gfx::Canvas c(fb_, m_.portrait ? H : W, m_.portrait ? W : H);
+  Ui::render(c, m_);
+  if (displayOn_) display_.push(fb_, orient_.current());
+}
+
+void App::toast(const char *msg, uint32_t ms)
+{
+  snprintf(m_.toast, sizeof(m_.toast), "%s", msg);
+  toastUntil_ = millis() + ms;
+  dirty_ = true;
+}
+
+void App::setBacklightFor(uint32_t now)
+{
+  if (!displayOn_) return;
+  bool idle = cfg_.dimSeconds && now - lastActivity_ > cfg_.dimSeconds * 1000UL && m_.link != Link::Connected;
+  if (idle != dimmed_) {
+    dimmed_ = idle;
+    display_.setBacklight(idle ? 12 : cfg_.brightness);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// input
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void App::handleButtons(uint32_t now)
+{
+  // BOOT = hardware talk button
+  if (buttons_.pressed(hw::Buttons::Boot)) {
+    lastActivity_ = now;
+    pttFromButton_ = true;
+    pttDown();
+  }
+  if (buttons_.released(hw::Buttons::Boot) && pttFromButton_) {
+    pttFromButton_ = false;
+    pttUp();
+  }
+  // PWR: tap = screen on/off, hold 3 s = power off (on battery; on USB power the board stays up with the screen dark)
+  if (buttons_.released(hw::Buttons::Pwr) && !buttons_.heldFor(hw::Buttons::Pwr, 3000)) {
+    displayOn_ = !displayOn_;
+    display_.setBacklight(displayOn_ ? cfg_.brightness : 0);
+    lastActivity_ = now;
+    dirty_ = true;
+  }
+  if (buttons_.heldFor(hw::Buttons::Pwr, 3000)) {
+    if (tx_) stopTx();
+    session_.disconnect();
+    displayOn_ = false;
+    display_.setBacklight(0);
+    expander_.setPowerLatch(false);
+  }
+}
+
+void App::handleTouch(uint32_t now)
+{
+  if (now - lastTouchPoll_ < 15) return;
+  lastTouchPoll_ = now;
+  int x = 0, y = 0;
+  bool down = touch_.read(x, y);
+  if (needLift_) {  // a finger still down from before a restart (the Restart button sits under PTT) must not act on the new screen
+    if (down) return;
+    needLift_ = false;
+  }
+  if (m_.screen == Screen::TouchTest) {
+    if (down) lastActivity_ = now;
+    touchTestSample(down);
+    return;
+  }
+  if (down) {
+    lastActivity_ = now;
+    { int fx, fy; ui::touchToFrame(orient_.current(), x, y, fx, fy); x = fx; y = fy; }
+  }
+
+  if (down && !touching_) {
+    touching_ = true;
+    touchDowns_++;
+    tx0_ = tcx_ = x;
+    ty0_ = tcy_ = y;
+    touchDownMs_ = now;
+    bsClearDone_ = false;
+    if (!displayOn_ || dimmed_) {  // the first touch only wakes the screen
+      swallow_ = true;
+      if (!displayOn_) {
+        displayOn_ = true;
+        display_.setBacklight(cfg_.brightness);
+      }
+      dimmed_ = false;
+      display_.setBacklight(cfg_.brightness);
+      dirty_ = true;
+      return;
+    }
+    swallow_ = false;
+    down_ = Ui::hit(m_, x, y);
+    lastHit_ = down_;
+    lastTouchXY_ = ((uint32_t)x << 16) | (uint32_t)y;
+    m_.pressed = down_;
+    gearArmed_ = down_.act == Act::OpenSettings;
+    dirty_ = true;
+    if (down_.act != Act::None && down_.act != Act::OpenSettings) onAction(down_, false);  // the gear acts on release
+  } else if (down && touching_ && !swallow_) {
+    tcx_ = x;
+    tcy_ = y;
+    if (gearArmed_ && Ui::hit(m_, x, y).act != Act::OpenSettings) {  // slid off the gear: cancel and drop the highlight
+      gearArmed_ = false;
+      m_.pressed = {};
+      dirty_ = true;
+    }
+    Hit d = Ui::drag(m_, down_, x, y);
+    if (d.act != Act::None) onAction(d, true);
+    if (down_.act == Act::Backspace && !bsClearDone_ && now - touchDownMs_ > KEY_BS_CLEAR_MS) {
+      bsClearDone_ = true;
+      m_.typed[0] = 0;
+      dirty_ = true;
+    }
+  } else if (!down && touching_) {
+    touching_ = false;
+    if (!swallow_) {
+      if (down_.act == Act::Ptt && !cfg_.pttLatch) pttUp();
+      if (down_.act == Act::OpenSettings && gearArmed_) {
+        onAction(down_, false);  // lifted on the gear: open (sliding off cancels)
+        tx0_ = tcx_;             // not also a swipe
+      }
+      // a long sideways swipe on the main screen opens the settings, and back
+      int dx = tcx_ - tx0_, dy = tcy_ - ty0_;
+      bool sliderOrPtt = down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
+      if (!sliderOrPtt && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
+        if (m_.screen == Screen::Main && dx < 0) m_.screen = Screen::Settings;
+        else if (m_.screen == Screen::Settings && dx > 0) onAction({ Act::Back, 0 }, false);
+      }
+    }
+    m_.pressed = {};
+    down_ = {};
+    dirty_ = true;
+  }
+}
+
+void App::onAction(const Hit &h, bool fromDrag)
+{
+  switch (h.act) {
+    case Act::Key: onKey((char)h.arg); break;
+    case Act::Backspace: {
+      size_t n = strlen(m_.typed);
+      if (n) m_.typed[n - 1] = 0;
+      if (cfg_.keyBeeps) audio_.keyBeep('0');
+      break;
+    }
+    case Act::Connect: onConnectPressed(); break;
+    case Act::Ptt: pttDown(); break;
+    case Act::Mute: toggleMute(); break;
+    case Act::OpenSettings: m_.screen = Screen::Settings; break;
+    case Act::Back:
+      if (m_.screen == Screen::WifiSetup) closePortal();
+      else {
+        m_.screen = Screen::Main;
+        cfg_.brightness = m_.brightness;
+        cfg_.save();
+      }
+      break;
+    case Act::Volume:
+      cfg_.volume = m_.volume = (uint8_t)h.arg;
+      audio_.setVolume(h.arg);
+      cfgDirty_ = true;
+      break;
+    case Act::MicGain:
+      cfg_.micGain = m_.micGain = (uint8_t)h.arg;
+      audio_.setMicGain(h.arg);
+      cfgDirty_ = true;
+      break;
+    case Act::Brightness:
+      m_.brightness = (uint8_t)max(5, h.arg);
+      cfg_.brightness = m_.brightness;
+      display_.setBacklight(cfg_.brightness);
+      cfgDirty_ = true;
+      break;
+    case Act::PttMode:
+      cfg_.pttLatch = m_.pttLatch = !m_.pttLatch;
+      cfgDirty_ = true;
+      break;
+    case Act::KeyBeeps:
+      cfg_.keyBeeps = m_.keyBeeps = !m_.keyBeeps;
+      cfgDirty_ = true;
+      break;
+    case Act::Restart:
+      m_.restarting = true;  // show it, then reboot on a later pass so the colour gets painted
+      pendingRestartAt_ = millis() + 300;
+      break;
+    case Act::WifiSetup:
+      m_.wifiOpening = true;  // show it, then start the portal on a later pass (it blocks for a moment)
+      pendingPortalAt_ = millis() + 200;
+      break;
+    default: break;
+  }
+  (void)fromDrag;
+}
+
+void App::onKey(char c)
+{
+  size_t n = strlen(m_.typed);
+  if (m_.link == Link::Connected) {  // while linked the keypad is a DTMF pad (e.g. *3 connects another node on a hub)
+    session_.dtmf(c);
+    if (n >= sizeof(m_.typed) - 1) {
+      memmove(m_.typed, m_.typed + 1, n);
+      n--;
+    }
+    m_.typed[n] = c;
+    m_.typed[n + 1] = 0;
+    if (cfg_.keyBeeps) audio_.keyBeep(c);
+    return;
+  }
+  if (!isdigit((unsigned char)c)) {
+    toast("Letters are only sent once connected");
+    return;
+  }
+  if (n >= 8) {
+    toast("Node numbers have at most 8 digits");
+    return;
+  }
+  m_.typed[n] = c;
+  m_.typed[n + 1] = 0;
+  if (cfg_.keyBeeps) audio_.keyBeep(c);
+}
+
+void App::onConnectPressed()
+{
+  if (m_.link == Link::Connected || m_.link == Link::Calling || m_.link == Link::Authenticating || m_.link == Link::Resolving) {
+    if (tx_) stopTx();
+    session_.disconnect();
+    return;
+  }
+  const char *node = m_.typed[0] ? m_.typed : lastNode_;
+  if (!node[0]) {
+    toast("Enter a node number");
+    return;
+  }
+  if (!Config::validNode(node)) {
+    toast("Not a valid node number");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    toast("No Wi-Fi connection");
+    return;
+  }
+  if (cfg_.authMode == Config::AUTH_NODE && !cfg_.node[0]) toast("Tip: set your node number on the web page", 3000);
+  session_.connect(node);
+  m_.typed[0] = 0;
+}
+
+void App::pttDown()
+{
+  if (m_.link != Link::Connected) {
+    toast("Connect to a node first");
+    return;
+  }
+  if (cfg_.pttLatch) {
+    if (tx_) stopTx();
+    else startTx();
+  } else {
+    startTx();
+  }
+}
+
+void App::pttUp()
+{
+  if (!cfg_.pttLatch && tx_) stopTx();
+}
+
+// Mute silences what we send but changes nothing else: a transmission in progress stays keyed and carries silence, so a
+// sneeze or a passing siren can be hidden without dropping the channel (the usual case is latched TALK). The speaker is untouched.
+void App::toggleMute()
+{
+  muted_ = !muted_;
+  audio_.setMicMuted(muted_);
+  toast(muted_ ? "Microphone muted" : "Microphone on");
+  dirty_ = true;
+}
+
+void App::startTx()
+{
+  if (tx_) return;
+  tx_ = true;
+  txStartMs_ = millis();
+  session_.key(true);
+  audio_.setTx(true);
+}
+
+void App::stopTx()
+{
+  if (!tx_) return;
+  tx_ = false;
+  audio_.setTx(false);
+  session_.key(false);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// web API
+// ---------------------------------------------------------------------------------------------------------------------------
+
+bool App::applyConfig(const String &body, String &err)
+{
+  if (!cfg_.apply(body, err)) return false;
+  cfg_.save();
+  applyAudioConfig();
+  display_.setBacklight(cfg_.brightness);
+  registration::configChanged();
+  dirty_ = true;
+  return true;
+}
+
+bool App::command(const String &name, const String &arg, String &reply)
+{
+  if (name == "connect") {
+    if (!Config::validNode(arg.c_str()) && !cfg_.hubHost[0]) { reply = "not a node number"; return false; }
+    session_.connect(arg.c_str());
+  } else if (name == "disconnect") {
+    if (tx_) stopTx();
+    session_.disconnect();
+  } else if (name == "mute") {
+    toggleMute();
+  } else if (name == "dtmf" && arg.length() == 1) {
+    session_.dtmf(arg[0]);
+  } else if (name == "loopback") {
+    audio_.setLoopback(!audio_.loopback());
+    reply = audio_.loopback() ? "loopback on: use headphones or keep the volume low, it can howl" : "loopback off";
+  } else if (name == "key") {  // remote PTT for testing: arg 1 = talk, 0 = stop
+    if (arg == "1") {
+      if (m_.link != Link::Connected) { reply = "not connected"; return false; }
+      startTx();
+    } else stopTx();
+  } else if (name == "mictest") {  // mic path live for 8 s with the speaker silent (as when keyed), no call needed
+    mictestUntil_ = millis() + 8000;
+    audio_.setTx(true);
+    reply = "mic test for 8 s, speaker muted";
+  } else if (name == "touchtest") {  // arg 1: start; result: the measurements as CSV
+    if (arg == "result") reply = touchTestResult();
+    else if (arg == "1") {
+      touchTestBegin();
+      reply = "touch test started: tap each cross on the screen";
+    } else if (m_.screen == Screen::TouchTest) m_.screen = Screen::Main;
+  } else if (name == "reboot") {
+    delay(200);
+    ESP.restart();
+  } else if (name == "forgetwifi") {
+    WiFiManager w;
+    w.resetSettings();
+    delay(200);
+    ESP.restart();
+  } else {
+    reply = "unknown command";
+    return false;
+  }
+  return true;
+}
+
+String App::statusText()
+{
+  SessionSnapshot s = session_.snapshot();
+  auto js = audio_.jitter.stats();
+  String o;
+  auto kv = [&](const char *k, const String &v) { o += String(k) + "=" + v + "\n"; };
+  static const char *LINK[] = { "Ready", "Looking up", "Calling", "Signing in", "Connected", "Call failed" };
+  kv("link", LINK[(int)s.link]);
+  kv("node", s.node);
+  kv("status", s.status);
+  kv("rx", s.rx ? "1" : "0");
+  kv("tx", tx_ ? "1" : "0");
+  kv("muted", muted_ ? "1" : "0");
+  kv("rtt", String(s.rttMs));
+  kv("voiceRx", String(s.voiceRx));
+  kv("voiceTx", String(s.voiceTx));
+  kv("retrans", String(s.retransmits));
+  kv("jitterMs", String(js.jitterMs, 1));
+  kv("jitterFrames", String(s.jitterFrames));
+  kv("jitterTarget", String(js.targetFrames));
+  kv("late", String(js.late));
+  kv("concealed", String(js.concealed));
+  kv("micLevel", String(audio_.txLevel()));
+  kv("spkLevel", String(audio_.rxLevel()));
+  kv("loopback", audio_.loopback() ? "1" : "0");
+  kv("txDropped", String(audio_.txDropped()));
+  kv("audioLate", String(audio_.lateLoops()));
+  kv("rssi", String(rssiDbm_));
+  kv("ip", WiFi.localIP().toString());
+  kv("reg", registration::status());
+  kv("touchDowns", String(touchDowns_));
+  kv("lastTouch", String(lastTouchXY_ >> 16) + "," + String(lastTouchXY_ & 0xFFFF) + " act=" + String((int)lastHit_.act) + " arg=" + String(lastHit_.arg));
+  kv("board", display_.revision());
+  kv("orient", String((int)orient_.current()));
+  kv("imu", imu_.present() ? String(imuG_[0], 2) + "," + String(imuG_[1], 2) + "," + String(imuG_[2], 2) : String("missing"));
+  kv("dac", dac_.ok() ? "ok" : "missing");
+  kv("adc", adc_.ok() ? "ok" : "missing");
+  kv("touch", "ok");
+  kv("heap", String(ESP.getFreeHeap()));
+  kv("psram", String(ESP.getFreePsram()));
+  kv("uptime", String(millis() / 1000));
+  kv("version", FW_VERSION);
+  return o;
+}
+
+}  // namespace app

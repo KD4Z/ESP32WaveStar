@@ -1,0 +1,69 @@
+#pragma once
+// The audio path between the codecs (48 kHz stereo I2S) and the IAX2 session (8 kHz mono ulaw, 20 ms frames).
+//
+//   mic  -> ES7210 -> I2S RX 48k -> pick channel, DC block -> decimate 6:1 -> limiter -> ulaw -> txRing  -> IaxSession
+//   IaxSession -> jitter buffer -> ulaw decode -> volume / mute -> interpolate 1:6 -> I2S TX 48k -> ES8311 -> speaker
+//
+// One task paced by the I2S itself (a read of 960 frames takes 20 ms). While we are keyed the speaker is silent: that is
+// the echo control of this first version (half duplex, like a radio), see docs/ARCHITECTURE.md.
+#include <Arduino.h>
+#include "../dsp/Dtmf.h"
+#include "../dsp/FrameRing.h"
+#include "../dsp/JitterBuffer.h"
+#include "../dsp/Resampler.h"
+#include "../dsp/Ulaw.h"
+#include "../hw/AudioIo.h"
+#include "../hw/Codecs.h"
+#include "../hw/Expander.h"
+
+namespace app {
+
+class AudioEngine {
+ public:
+  bool begin(hw::AudioIo &io, hw::Es8311 &dac, hw::Es7210 &adc, hw::Expander &exp);
+
+  void setTx(bool keyed);          // mic -> txRing while true; speaker silent
+  bool tx() const { return tx_; }
+  void setVolume(int pct) { volume_ = constrain(pct, 0, 100); }
+  void setMicGain(int pct);        // 0..100 -> ES7210 PGA step
+  void setMicChannel(int ch) { micChannel_ = ch; }  // 0 = MIC1, 1 = MIC2, 2 = both
+  void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked
+  void setLoopback(bool on) { loopback_ = on; }            // bring-up: mic straight to the speaker (can howl)
+  bool loopback() const { return loopback_; }
+
+  void keyBeep(char key);          // short DTMF-style tone for a keypress
+  void chime(bool up);             // two tones: up = connected, down = disconnected
+
+  int rxLevel() const { return rxLevel_; }  // 0..100
+  void setMicMuted(bool m) { micMuted_ = m; }  // keyed or not, the microphone sends silence while true
+  int txLevel() const { return txLevel_; }
+  int txPeak() const { return txPeak_; }     // 0..100, instantaneous frame peak (same scale as levels)
+  bool takeTxClip() { bool c = txClip_; txClip_ = false; return c; }  // a sample hit full scale since last call
+  uint32_t txDropped() const { return txDropped_; }
+  uint32_t lateLoops() const { return lateLoops_; }
+
+  dsp::JitterBuffer jitter;
+  dsp::FrameRing<24> txRing;
+
+ private:
+  static void taskEntry(void *self) { ((AudioEngine *)self)->run(); }
+  void run();
+  static int levelOf(const int16_t *x, int n);
+  void tone(float f1, float f2, int ms, float amp);
+
+  hw::AudioIo *io_ = nullptr;
+  hw::Es8311 *dac_ = nullptr;
+  hw::Es7210 *adc_ = nullptr;
+  hw::Expander *exp_ = nullptr;
+  volatile float micDigital_ = 1.0f;
+  volatile bool tx_ = false, micMuted_ = false, speakerWanted_ = false, loopback_ = false, txEdge_ = false;
+  volatile int volume_ = 60, micChannel_ = 2, rxLevel_ = 0, txLevel_ = 0, txPeak_ = 0;
+  volatile bool txClip_ = false;
+  volatile uint32_t txDropped_ = 0, lateLoops_ = 0;
+  // key-beep generator (8 kHz): two frequencies for a number of samples
+  volatile float toneF1_ = 0, toneF2_ = 0, toneAmp_ = 0;
+  volatile int toneLeft_ = 0;
+  volatile uint32_t toneSeq_ = 0;
+};
+
+}  // namespace app

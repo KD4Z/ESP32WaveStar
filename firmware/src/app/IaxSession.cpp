@@ -1,0 +1,255 @@
+#include "IaxSession.h"
+#include "../net/NodeDirectory.h"
+#include "../net/AppAuth.h"
+#include "../net/AppAuthProto.h"
+#include <functional>
+
+namespace app {
+
+void IaxSession::begin(AudioEngine &audio, const Config *cfg)
+{
+  audio_ = &audio;
+  cfg_ = cfg;
+  mx_ = xSemaphoreCreateMutex();
+  q_ = xQueueCreate(16, sizeof(Cmd));
+  client_ = new iax::Iax2Client(udp_, *this);
+  // Core 0 with the Wi-Fi stack; audio runs on core 1.
+  xTaskCreatePinnedToCore(taskEntry, "iax", 8192, this, 4, nullptr, 0);
+}
+
+void IaxSession::post(CmdType t, const char *arg)
+{
+  Cmd c = { t, "" };
+  snprintf(c.arg, sizeof(c.arg), "%s", arg);
+  xQueueSend(q_, &c, 0);
+}
+
+void IaxSession::connect(const char *node) { post(CmdType::Connect, node); }
+void IaxSession::disconnect() { post(CmdType::Disconnect); }
+void IaxSession::key(bool keyed) { post(CmdType::Key, keyed ? "1" : "0"); }
+void IaxSession::dtmf(char digit) { char a[2] = { digit, 0 }; post(CmdType::Dtmf, a); }
+
+SessionSnapshot IaxSession::snapshot()
+{
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  SessionSnapshot s = snap_;
+  xSemaphoreGive(mx_);
+  return s;
+}
+
+void IaxSession::update(const std::function<void(SessionSnapshot &)> &fn)
+{
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  fn(snap_);
+  snap_.seq++;
+  xSemaphoreGive(mx_);
+}
+
+void IaxSession::addLog(const char *line)
+{
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  snprintf(log_[logCount_ % 12], sizeof(log_[0]), "%lu.%03lu %s", (unsigned long)(millis() / 1000), (unsigned long)(millis() % 1000), line);
+  logCount_++;
+  xSemaphoreGive(mx_);
+}
+
+String IaxSession::logText()
+{
+  String out;
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  int first = logCount_ > 12 ? logCount_ - 12 : 0;
+  for (int i = first; i < logCount_; i++) {
+    out += log_[i % 12];
+    out += "\n";
+  }
+  xSemaphoreGive(mx_);
+  return out;
+}
+
+// ---- events ---------------------------------------------------------------------------------------------------------------
+
+void IaxSession::onState(iax::CallState s, const char *detail)
+{
+  char line[80];
+  snprintf(line, sizeof(line), "state %d %s", (int)s, detail);
+  addLog(line);
+  update([&](SessionSnapshot &n) {
+    switch (s) {
+      case iax::CallState::Calling: n.link = ui::Link::Calling; n.status[0] = 0; break;
+      case iax::CallState::Authenticating: n.link = ui::Link::Authenticating; break;
+      case iax::CallState::Connected:
+        n.link = ui::Link::Connected;
+        n.connectedSinceMs = millis();
+        n.status[0] = 0;
+        wasConnected_ = true;
+        break;
+      case iax::CallState::Closing: break;
+      case iax::CallState::Idle:
+        n.rx = false;
+        // a call that never came up is a failure; one that ended after it was up, or that we ended, is just over
+        if (userEnded_) { n.link = ui::Link::Idle; n.status[0] = 0; }
+        else if (wasConnected_) { n.link = ui::Link::Idle; snprintf(n.status, sizeof(n.status), "%s", detail); }
+        else { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", detail); }
+        break;
+    }
+  });
+  if (s == iax::CallState::Idle) {
+    audio_->setTx(false);
+    audio_->jitter.reset();
+    keyed_ = false;
+    unkeyPending_ = false;
+  }
+}
+
+void IaxSession::onVoice(uint32_t ts, const uint8_t *ulaw, size_t n) { audio_->jitter.put(ts, ulaw, n, millis()); }
+
+void IaxSession::onRemoteKey(bool keyed)
+{
+  if (!keyed) audio_->jitter.endOfSpurt();
+  update([&](SessionSnapshot &n) { n.rx = keyed; });
+}
+
+void IaxSession::onText(const char *text)
+{
+  char line[80];
+  snprintf(line, sizeof(line), "text: %s", text);
+  addLog(line);
+}
+
+void IaxSession::onDtmf(char digit)
+{
+  char line[24];
+  snprintf(line, sizeof(line), "dtmf: %c", digit);
+  addLog(line);
+}
+
+// ---- task -----------------------------------------------------------------------------------------------------------------
+
+void IaxSession::handle(const Cmd &c, uint32_t now)
+{
+  switch (c.type) {
+    case CmdType::Connect: {
+      if (client_->state() != iax::CallState::Idle) {
+        userEnded_ = true;
+        client_->hangup(now);
+        client_->service(now);
+      }
+      userEnded_ = false;
+      wasConnected_ = false;
+      keyed_ = false;
+      audio_->jitter.configure(cfg_->jitterMin, cfg_->jitterMax);
+      audio_->jitter.reset();
+      update([&](SessionSnapshot &n) {
+        n = SessionSnapshot();
+        n.seq = snap_.seq;
+        n.link = ui::Link::Resolving;
+        snprintf(n.node, sizeof(n.node), "%s", c.arg);
+      });
+      Endpoint ep;
+      char err[48] = "";
+      if (!directory::resolve(*cfg_, c.arg, ep, err, sizeof(err))) {
+        addLog(err);
+        update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", err); });
+        break;
+      }
+      if (userEnded_) break;
+      IPAddress a(ep.ip);
+      char line[64];
+      snprintf(line, sizeof(line), "calling %s at %s:%u", c.arg, a.toString().c_str(), ep.port);
+      addLog(line);
+      if (!udp_.open(ep.ip, ep.port, 4569)) {
+        update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "Network error"); });
+        break;
+      }
+      iax::CallParams p;
+      snprintf(p.called, sizeof(p.called), "%s", c.arg);
+      if (cfg_->authMode == Config::AUTH_WT) {
+        // Web Transceiver / App Authentication (ASL002): no node and no IAX user. A one-time token from the portal login goes
+        // in the caller name as TOKEN/CALLSIGN and the node checks it with allstarlink.org. The token is used up by this call.
+        char token[80], err[48] = "";
+        addLog("signing in to allstarlink.org");
+        if (!appauth::fetchToken(*cfg_, token, sizeof(token), err, sizeof(err))) {
+          addLog(err);
+          update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", err); });
+          break;
+        }
+        bool named = appauth::makeCallingName(token, cfg_->aslUser, p.callingName, sizeof(p.callingName));
+        memset(token, 0, sizeof(token));
+        if (!named) {
+          update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "Sign-in failed"); });
+          break;
+        }
+        snprintf(p.callingNumber, sizeof(p.callingNumber), "0");  // unverified: what a WT client should send as its number
+      } else {
+        snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", cfg_->node);
+        snprintf(p.callingName, sizeof(p.callingName), "%s", cfg_->callsign);
+        snprintf(p.username, sizeof(p.username), "%s", cfg_->iaxUser);
+        snprintf(p.secret, sizeof(p.secret), "%s", cfg_->iaxSecret);
+        p.allowPlaintext = cfg_->allowPlaintext;
+      }
+      client_->call(p, now, (uint16_t)(esp_random() & 0x7FFF));
+      break;
+    }
+    case CmdType::Disconnect:
+      userEnded_ = true;
+      if (client_->state() == iax::CallState::Idle) {
+        update([&](SessionSnapshot &n) { n.link = ui::Link::Idle; n.status[0] = 0; });
+      } else {
+        client_->hangup(now);
+      }
+      break;
+    case CmdType::Key:
+      if (c.arg[0] == '1') {
+        audio_->txRing.drain();
+        keyed_ = true;
+        unkeyPending_ = false;
+        client_->setKey(true, now);
+      } else if (keyed_) {
+        unkeyPending_ = true;
+        unkeyAtMs_ = now + 30;  // let the audio task finish the frame it is on
+      }
+      break;
+    case CmdType::Dtmf: client_->sendDtmf(c.arg[0], now); break;
+  }
+}
+
+void IaxSession::run()
+{
+  uint8_t frame[160];
+  uint32_t lastStats = 0;
+  for (;;) {
+    uint32_t now = millis();
+    Cmd c;
+    while (xQueueReceive(q_, &c, 0) == pdTRUE) handle(c, now);
+    client_->service(now);
+    if (keyed_ && client_->connected()) {
+      while (audio_->txRing.pop(frame)) client_->sendVoice(frame, sizeof(frame), now);
+      if (unkeyPending_ && (int32_t)(now - unkeyAtMs_) >= 0) {
+        while (audio_->txRing.pop(frame)) client_->sendVoice(frame, sizeof(frame), now);
+        client_->setKey(false, now);
+        keyed_ = unkeyPending_ = false;
+      }
+    } else if (!keyed_) {
+      audio_->txRing.drain();
+    }
+    if (now - lastStats > 500) {
+      lastStats = now;
+      auto js = audio_->jitter.stats();
+      const iax::CallStats &cs = client_->stats();
+      update([&](SessionSnapshot &n) {
+        n.rttMs = (uint16_t)cs.rttMs;
+        n.voiceRx = cs.voiceRx;
+        n.voiceTx = cs.voiceTx;
+        n.retransmits = cs.retransmits;
+        n.jitterMs = js.jitterMs;
+        n.jitterFrames = audio_->jitter.depth();
+        n.jitterTarget = js.targetFrames;
+        n.jitterLate = js.late;
+        n.jitterConcealed = js.concealed;
+      });
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+}
+
+}  // namespace app

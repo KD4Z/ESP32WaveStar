@@ -1,0 +1,547 @@
+// Host tests for the portable parts of the firmware: g711, md5, resampler, DTMF, jitter buffer, IAX2 frame codec.
+#include "../../firmware/src/dsp/Ulaw.h"
+#include "../../firmware/src/dsp/Resampler.h"
+#include "../../firmware/src/dsp/Dtmf.h"
+#include "../../firmware/src/dsp/JitterBuffer.h"
+#include "../../firmware/src/iax/Md5.h"
+#include "../../firmware/src/iax/Iax2Proto.h"
+#include "../../firmware/src/net/Dns.h"
+#include "../../firmware/src/net/AppAuthProto.h"
+#include "../../firmware/src/dsp/FrameRing.h"
+#include "../../firmware/src/ui/Orient.h"
+#include "../../firmware/src/hw/TouchMap.h"
+#include "../../firmware/src/ui/Ui.h"
+#include <thread>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+#include <vector>
+
+static int failures = 0, checks = 0;
+#define CHECK(c)                                                              \
+  do {                                                                        \
+    checks++;                                                                 \
+    if (!(c)) {                                                               \
+      failures++;                                                             \
+      printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c);                     \
+    }                                                                         \
+  } while (0)
+
+static double rms(const std::vector<int16_t> &v, size_t from = 0)
+{
+  double e = 0;
+  for (size_t i = from; i < v.size(); i++) e += (double)v[i] * v[i];
+  return sqrt(e / (v.size() - from));
+}
+
+static std::vector<int16_t> tone(double hz, double fs, size_t n, double amp = 10000)
+{
+  std::vector<int16_t> v(n);
+  for (size_t i = 0; i < n; i++) v[i] = (int16_t)(amp * sin(2 * M_PI * hz * i / fs));
+  return v;
+}
+
+static void testUlaw()
+{
+  // known G.711 points
+  CHECK(dsp::ulawEncode(0) == 0xFF);
+  CHECK(dsp::ulawEncode(-1) == 0x7F);
+  CHECK(dsp::ulawEncode(32767) == 0x80);
+  CHECK(dsp::ulawEncode(-32768) == 0x00);
+  CHECK(dsp::ulawDecode(0xFF) == 0);
+  CHECK(dsp::ulawDecode(0x80) == 32124);
+  CHECK(dsp::ulawDecode(0x00) == -32124);
+  // round trip stays within the quantizer step (about 3% of the level, 4 for tiny values)
+  int worst = 0;
+  for (int s = -32768; s <= 32767; s += 7) {
+    int d = dsp::ulawDecode(dsp::ulawEncode((int16_t)s));
+    int err = abs(d - s);
+    int allowed = abs(s) < 64 ? 8 : abs(s) / 16 + 8;
+    if (abs(s) > 32124) continue;  // clipped
+    if (err > allowed) worst = err;
+  }
+  CHECK(worst == 0);
+}
+
+static std::string md5hex(const std::string &s)
+{
+  iax::Md5 m;
+  m.update(s.data(), s.size());
+  uint8_t d[16];
+  m.final(d);
+  char out[33];
+  for (int i = 0; i < 16; i++) snprintf(out + 2 * i, 3, "%02x", d[i]);
+  return out;
+}
+
+static void testMd5()
+{
+  CHECK(md5hex("") == "d41d8cd98f00b204e9800998ecf8427e");
+  CHECK(md5hex("abc") == "900150983cd24fb0d6963f7d28e17f72");
+  CHECK(md5hex("The quick brown fox jumps over the lazy dog") == "9e107d9d372bb6826bd81d3542a419d6");
+  CHECK(md5hex(std::string(1000, 'a')) == "cabe45dcc9ae5b66ba86600cca6b8ba8");
+  char hex[33];
+  iax::Md5::hexOf("1234567890", "secret", hex);  // = md5("1234567890secret"), what AUTHREP carries
+  CHECK(std::string(hex) == md5hex("1234567890secret"));
+}
+
+static void testResampler()
+{
+  // 1 kHz passes at unity gain 48k -> 8k, 6 kHz (aliases to 2 kHz at 8k) is rejected
+  dsp::Decimator dec;
+  auto in = tone(1000, 48000, 48000);
+  std::vector<int16_t> out(8000 + 8);
+  size_t n = dec.process(in.data(), in.size(), out.data());
+  out.resize(n);
+  CHECK(n == 8000);
+  double g = rms(out, 200) / rms(std::vector<int16_t>(in.begin() + 1200, in.end()));
+  CHECK(g > 0.97 && g < 1.03);
+  dec.reset();
+  auto hi = tone(6000, 48000, 48000);
+  n = dec.process(hi.data(), hi.size(), out.data());
+  out.resize(n);
+  CHECK(rms(out, 200) < rms(hi) * 0.003);  // better than -50 dB
+  // streaming in odd block sizes gives the same result as one block
+  dec.reset();
+  std::vector<int16_t> a(8000 + 8), b(8000 + 8);
+  size_t na = dec.process(in.data(), in.size(), a.data());
+  dec.reset();
+  size_t nb = 0, pos = 0;
+  size_t sizes[] = { 1, 7, 100, 959, 13 };
+  for (int k = 0; pos < in.size(); k++) {
+    size_t c = std::min(sizes[k % 5], in.size() - pos);
+    nb += dec.process(in.data() + pos, c, b.data() + nb);
+    pos += c;
+  }
+  CHECK(na == nb && memcmp(a.data(), b.data(), na * 2) == 0);
+  // interpolator: 8 kHz 1 kHz tone -> 48 kHz at unity gain, and no image at 7 kHz
+  dsp::Interpolator up;
+  auto lo = tone(1000, 8000, 8000);
+  std::vector<int16_t> hi48(48000);
+  size_t m = up.process(lo.data(), lo.size(), hi48.data());
+  CHECK(m == 48000);
+  double gu = rms(hi48, 2400) / rms(lo);
+  CHECK(gu > 0.97 && gu < 1.03);
+  // image check: feed 3 kHz, the 5 kHz image (8-3) must be far below the 3 kHz tone; use a DFT bin
+  auto t3 = tone(3000, 8000, 8000);
+  up.reset();
+  up.process(t3.data(), t3.size(), hi48.data());
+  auto bin = [&](double f) {
+    double re = 0, im = 0;
+    for (size_t i = 2400; i < hi48.size(); i++) {
+      re += hi48[i] * cos(2 * M_PI * f * i / 48000);
+      im += hi48[i] * sin(2 * M_PI * f * i / 48000);
+    }
+    return sqrt(re * re + im * im);
+  };
+  CHECK(bin(5000) < bin(3000) * 0.005);
+}
+
+static void testDtmf()
+{
+  const char *digits = "123A456B789C*0#D";
+  for (const char *d = digits; *d; d++) {
+    dsp::DtmfGen g;
+    dsp::DtmfDetector det;
+    std::vector<int16_t> buf(1600);
+    g.start(*d, 6000);
+    g.render(buf.data(), buf.size());
+    char got = det.feed(buf.data(), buf.size());
+    CHECK(got == *d);
+    // and only once per tone
+    g.render(buf.data(), buf.size());
+    CHECK(det.feed(buf.data(), buf.size()) == 0);
+  }
+  // speech-like noise and a lone tone are not digits
+  dsp::DtmfDetector det;
+  auto t = tone(697, 8000, 4000);
+  CHECK(det.feed(t.data(), t.size()) == 0);
+  srand(3);
+  std::vector<int16_t> noise(8000);
+  for (auto &v : noise) v = (int16_t)((rand() % 20000) - 10000);
+  CHECK(det.feed(noise.data(), noise.size()) == 0);
+}
+
+static void frame(dsp::JitterBuffer &jb, int idx, uint8_t fill, uint32_t now)
+{
+  uint8_t f[160];
+  memset(f, fill, sizeof(f));
+  jb.put(idx * 20, f, 160, now);
+}
+
+static void testJitter()
+{
+  using P = dsp::JitterBuffer::Pop;
+  uint8_t out[160];
+  // in-order stream: idle until the target is queued, then every frame once
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(2, 5);
+    CHECK(jb.pop(out) == P::Idle);
+    frame(jb, 100, 1, 0);
+    CHECK(jb.pop(out) == P::Idle);  // only 1 of 2
+    frame(jb, 101, 2, 20);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 1);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 2);
+  }
+  // reordering is repaired, duplicates dropped
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(3, 5);
+    frame(jb, 10, 10, 0);
+    frame(jb, 12, 12, 0);
+    frame(jb, 11, 11, 0);
+    frame(jb, 11, 99, 0);  // duplicate
+    CHECK(jb.pop(out) == P::Frame && out[0] == 10);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 11);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 12);
+    CHECK(jb.stats().duplicate == 1);
+  }
+  // a lost frame is concealed, the following ones stay in step; a late arrival is dropped
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(2, 5);
+    frame(jb, 0, 0, 0);
+    frame(jb, 1, 1, 0);
+    frame(jb, 3, 3, 0);
+    frame(jb, 4, 4, 0);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 0);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 1);
+    CHECK(jb.pop(out) == P::Concealed);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 3);
+    frame(jb, 2, 2, 100);  // late
+    CHECK(jb.stats().late == 1);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 4);
+  }
+  // end of a spurt: queued frames play out, then Idle; the next spurt may start at any timestamp
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(2, 5);
+    frame(jb, 5, 5, 0);
+    frame(jb, 6, 6, 0);
+    CHECK(jb.pop(out) == P::Frame);
+    jb.endOfSpurt();
+    CHECK(jb.pop(out) == P::Frame);
+    CHECK(jb.pop(out) == P::Idle);
+    frame(jb, 4000, 7, 0);
+    frame(jb, 4001, 8, 0);
+    CHECK(jb.pop(out) == P::Frame && out[0] == 7);
+  }
+  // a network stall rebuffers instead of concealing forever
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(2, 5);
+    frame(jb, 0, 1, 0);
+    frame(jb, 1, 1, 0);
+    jb.pop(out);
+    jb.pop(out);
+    int concealed = 0;
+    P r;
+    while ((r = jb.pop(out)) == P::Concealed) concealed++;
+    CHECK(r == P::Idle && concealed >= 3 && concealed <= 8);
+    CHECK(jb.stats().underruns == 1);
+  }
+  // jitter raises the depth for the next spurt
+  {
+    dsp::JitterBuffer jb;
+    jb.configure(2, 6);
+    uint32_t now = 0;
+    for (int i = 0; i < 80; i++) {
+      now = i * 20 + ((i & 1) ? 45 : 0);  // 45 ms arrival swing
+      frame(jb, i, 1, now);
+    }
+    while (jb.pop(out) == P::Frame) {
+    }
+    jb.endOfSpurt();
+    while (jb.pop(out) != P::Idle) {
+    }
+    frame(jb, 500, 1, now + 1000);
+    CHECK(jb.stats().targetFrames >= 4);
+  }
+}
+
+static void testProto()
+{
+  uint8_t buf[64];
+  iax::FullHdr h;
+  h.scall = 0x1234; h.dcall = 0x0042; h.ts = 0x01020304; h.oseq = 7; h.iseq = 9;
+  h.type = iax::FT_VOICE; h.subclass = iax::CODEC_ULAW; h.retrans = true;
+  iax::writeFull(buf, h);
+  const uint8_t expect[12] = { 0x92, 0x34, 0x80, 0x42, 0x01, 0x02, 0x03, 0x04, 7, 9, 2, 4 };
+  CHECK(memcmp(buf, expect, 12) == 0);
+  iax::FullHdr g;
+  CHECK(iax::parseFull(buf, 12, g));
+  CHECK(g.scall == 0x1234 && g.dcall == 0x42 && g.retrans && g.ts == 0x01020304 && g.oseq == 7 && g.iseq == 9 &&
+        g.type == 2 && g.subclass == 4);
+  // powers of two above 0x7f use the compressed form
+  CHECK(iax::packSubclass(1u << 10) == (0x80 | 10));
+  CHECK(iax::unpackSubclass(0x8A) == (1u << 10));
+  CHECK(iax::unpackSubclass(0xFF) == 0xFFFFFFFFu);
+  // mini header
+  uint8_t m[4];
+  iax::writeMini(m, 0x0555, 0x12345);
+  CHECK(m[0] == 0x05 && m[1] == 0x55 && m[2] == 0x23 && m[3] == 0x45 && !iax::isFull(m, 4));
+  // IEs round trip
+  uint8_t ie[128];
+  iax::IeWriter w(ie, sizeof(ie));
+  w.str(iax::IE_CHALLENGE, "123456");
+  w.u16(iax::IE_AUTHMETHODS, 2);
+  w.u32(iax::IE_FORMAT, iax::CODEC_ULAW);
+  w.raw(iax::IE_CALLTOKEN, "tok", 3);
+  w.str(iax::IE_CAUSE, "bye");
+  iax::IeSet s;
+  CHECK(iax::parseIes(ie, w.size(), s));
+  CHECK(std::string(s.challenge) == "123456" && s.authMethods == 2 && s.format == 4 && s.hasCallToken &&
+        s.callTokenLen == 3 && std::string(s.cause) == "bye");
+  // truncated elements are rejected
+  CHECK(!iax::parseIes(ie, w.size() - 1, s));
+}
+
+static void testDns()
+{
+  // query layout
+  uint8_t q[128];
+  size_t n = dns::buildQuery(q, sizeof(q), "1999.nodes.allstarlink.org", dns::TYPE_TXT, 0xBEEF);
+  CHECK(n == 12 + 28 + 4);  // header, 1999.nodes.allstarlink.org as length-prefixed labels + root, type and class
+  CHECK(q[0] == 0xBE && q[1] == 0xEF && q[5] == 1 && q[12] == 4 && memcmp(q + 13, "1999", 4) == 0);
+  CHECK(q[n - 4] == 0 && q[n - 3] == 16 && q[n - 1] == 1);
+  CHECK(dns::buildQuery(q, 8, "a.b", dns::TYPE_A, 1) == 0);  // does not fit
+  // a TXT answer with a compressed name and two character-strings, as the registry serves them
+  std::vector<uint8_t> r(q, q + n);
+  r[2] = 0x81; r[3] = 0x80; r[7] = 1;  // response, one answer
+  const char *a = "NN=1999", *b = "RT=2026-01-01 IP=203.0.113.9 PORT=4570";
+  r.insert(r.end(), { 0xC0, 0x0C, 0, 16, 0, 1, 0, 0, 0, 60 });
+  r.push_back(0);
+  r.push_back((uint8_t)(1 + strlen(a) + 1 + strlen(b)));
+  r.push_back((uint8_t)strlen(a)); r.insert(r.end(), a, a + strlen(a));
+  r.push_back((uint8_t)strlen(b)); r.insert(r.end(), b, b + strlen(b));
+  char txt[200]; uint8_t ip4[4];
+  CHECK(dns::parseResponse(r.data(), r.size(), 0xBEEF, dns::TYPE_TXT, txt, sizeof(txt), ip4));
+  char ip[24]; int port;
+  CHECK(dns::parseAslTxt(txt, ip, sizeof(ip), port) && std::string(ip) == "203.0.113.9" && port == 4570);
+  CHECK(!dns::parseResponse(r.data(), r.size(), 0x1111, dns::TYPE_TXT, txt, sizeof(txt), ip4));  // wrong id
+  r[3] = 0x83;  // NXDOMAIN
+  CHECK(!dns::parseResponse(r.data(), r.size(), 0xBEEF, dns::TYPE_TXT, txt, sizeof(txt), ip4));
+  // an A answer
+  std::vector<uint8_t> ra(q, q + dns::buildQuery(q, sizeof(q), "1999.nodes.allstarlink.org", dns::TYPE_A, 7));
+  ra[2] = 0x81; ra[3] = 0x80; ra[7] = 1;
+  ra.insert(ra.end(), { 0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 198, 51, 100, 7 });
+  CHECK(dns::parseResponse(ra.data(), ra.size(), 7, dns::TYPE_A, nullptr, 0, ip4) && ip4[0] == 198 && ip4[3] == 7);
+  // registry record variants
+  CHECK(dns::parseAslTxt("\"NN=2000\" \"IP=1.2.3.4\"", ip, sizeof(ip), port) && port == 4569);
+  CHECK(dns::parseAslTxt("NN=2000|RT=x|IP=10.0.0.1|PORT=4569|", ip, sizeof(ip), port) && std::string(ip) == "10.0.0.1");
+  CHECK(dns::parseAslTxt("NN=2002 IP=13.216.50.205 PT=4570", ip, sizeof(ip), port) && std::string(ip) == "13.216.50.205" && port == 4570);  // live record format
+  CHECK(!dns::parseAslTxt("NN=2000 RB=0", ip, sizeof(ip), port));
+  CHECK(!dns::parseAslTxt("IP=999.1.1.1", ip, sizeof(ip), port));
+}
+
+static void testRing()
+{
+  dsp::FrameRing<8> ring;
+  uint8_t f[160], g[160];
+  memset(f, 1, 160);
+  for (int i = 0; i < 8; i++) CHECK(ring.push(f));
+  CHECK(!ring.push(f) && ring.size() == 8);
+  CHECK(ring.pop(g) && g[0] == 1);
+  ring.drain();
+  CHECK(ring.size() == 0 && !ring.pop(g));
+  // two threads: every frame arrives once, in order
+  std::thread prod([&] {
+    for (int i = 0; i < 20000;) {
+      uint8_t x[160];
+      memset(x, (uint8_t)i, 160);
+      x[1] = (uint8_t)(i >> 8);
+      if (ring.push(x)) i++;
+    }
+  });
+  int next = 0;
+  bool ordered = true;
+  while (next < 20000) {
+    uint8_t x[160];
+    if (ring.pop(x)) {
+      ordered &= x[0] == (uint8_t)next && x[1] == (uint8_t)(next >> 8) && x[159] == (uint8_t)next;
+      next++;
+    }
+  }
+  prod.join();
+  CHECK(ordered);
+}
+
+static void testOrientation()
+{
+  printf("orientation\n");
+  using ui::Orient;
+  ui::OrientTracker t;
+  // upright landscape reads gy = -1; nothing changes while it stays so
+  CHECK(t.update(0.02f, -1.0f, 0) == Orient::Landscape);
+  // turn to portrait: only after it has been held
+  CHECK(t.update(-1.0f, 0.05f, 1000) == Orient::Landscape);
+  CHECK(t.update(-1.0f, 0.05f, 1400) == Orient::Landscape);
+  CHECK(t.update(-1.0f, 0.05f, 1800) == Orient::Portrait);
+  // lying flat (both axes small) keeps the orientation
+  CHECK(t.update(0.1f, 0.1f, 5000) == Orient::Portrait);
+  CHECK(t.update(0.1f, 0.1f, 9000) == Orient::Portrait);
+  // a brief jolt does not flip it
+  CHECK(t.update(1.0f, 0.0f, 10000) == Orient::Portrait);
+  CHECK(t.update(-1.0f, 0.0f, 10100) == Orient::Portrait);
+  CHECK(t.update(-1.0f, 0.0f, 12000) == Orient::Portrait);
+  // diagonal (both axes about equal) does not flip either
+  CHECK(t.update(0.0f, 1.0f, 13000) == Orient::Portrait);
+  CHECK(t.update(0.7f, 0.7f, 13100) == Orient::Portrait);
+  CHECK(t.update(0.7f, 0.7f, 20000) == Orient::Portrait);
+  // the other portrait and the flipped landscape
+  t.update(1.0f, 0.0f, 21000);
+  CHECK(t.update(1.0f, 0.0f, 21800) == Orient::PortraitFlip);
+  t.update(0.0f, 1.0f, 22000);
+  CHECK(t.update(0.0f, 1.0f, 22800) == Orient::LandscapeFlip);
+
+  // touch mapping: the same physical point lands on the same pixel of each frame
+  int fx, fy;
+  ui::touchToFrame(Orient::Landscape, 100, 20, fx, fy);
+  CHECK(fx == 100 && fy == 20);
+  ui::touchToFrame(Orient::LandscapeFlip, 100, 20, fx, fy);
+  CHECK(fx == 539 && fy == 151);
+  ui::touchToFrame(Orient::Portrait, 100, 20, fx, fy);
+  CHECK(fx == 151 && fy == 100);
+  ui::touchToFrame(Orient::PortraitFlip, 100, 20, fx, fy);
+  CHECK(fx == 20 && fy == 539);
+  // corners stay inside the frame
+  const int xs[2] = { 0, 639 }, ys[2] = { 0, 171 };
+  for (int o = 0; o < 4; o++)
+    for (int a : xs)
+      for (int b : ys) {
+        ui::touchToFrame((Orient)o, a, b, fx, fy);
+        bool port = ui::isPortrait((Orient)o);
+        CHECK(fx >= 0 && fx < (port ? 172 : 640) && fy >= 0 && fy < (port ? 640 : 172));
+      }
+}
+
+static void testTouchMap()
+{
+  printf("touch map\n");
+  const hw::TouchKnot id[] = { { 0, 0 }, { 639, 639 } };
+  CHECK(hw::touchMapAxis(0, id, 2) == 0);
+  CHECK(hw::touchMapAxis(300, id, 2) == 300);
+  CHECK(hw::touchMapAxis(639, id, 2) == 639);
+  // an edge that is squashed: raw 5 really is 38, raw 77 really is 75
+  const hw::TouchKnot k[] = { { 0, 0 }, { 5, 38 }, { 77, 75 }, { 639, 639 } };
+  CHECK(hw::touchMapAxis(5, k, 4) == 38);
+  CHECK(hw::touchMapAxis(77, k, 4) == 75);
+  CHECK(hw::touchMapAxis(41, k, 4) == 38 + (41 - 5) * (75 - 38) / (77 - 5));  // between knots: linear
+  CHECK(hw::touchMapAxis(2, k, 4) > 0 && hw::touchMapAxis(2, k, 4) < 38);
+  // monotonic across the whole range
+  bool mono = true;
+  for (int r = 1; r <= 639; r++) mono = mono && hw::touchMapAxis(r, k, 4) >= hw::touchMapAxis(r - 1, k, 4);
+  CHECK(mono);
+  // the measured panel: the dead strips map to a point inside the controls, the middle is nearly untouched
+  int px, py;
+  hw::touchToPixel(0, 80, px, py);  // right edge dead zone
+  CHECK(px >= 605 && px <= 632);
+  hw::touchToPixel(300, 0, px, py);  // bottom edge dead zone
+  CHECK(py >= 150 && py <= 162);
+  hw::touchToPixel(300, 100, px, py);  // the middle is left alone
+  CHECK(px == 639 - 302 && py == 71);
+  hw::touchToPixel(300, 85, px, py);
+  CHECK(abs(px - (639 - 305)) <= 8 && abs(py - 86) <= 3);
+  // every corrected count stays on the panel and moves with the finger (monotonic)
+  bool mono2 = true;
+  int lx = 1000, ly = 1000;
+  for (int r = 0; r <= 639; r++) {
+    hw::touchToPixel(r, r > 171 ? 171 : r, px, py);
+    mono2 = mono2 && px <= lx && px >= 0 && px <= 639 && py >= 0 && py <= 171;
+    lx = px;
+  }
+  CHECK(mono2);
+  (void)ly;
+  // beyond the last knot the correction keeps slope 1; no knots means no change
+  CHECK(hw::touchMapAxis(700, id, 2) == 700);
+  CHECK(hw::touchMapAxis(123, nullptr, 0) == 123);
+}
+
+static void testLayout()
+{
+  printf("layout\n");
+  using ui::MainLayout;
+  using ui::Rect;
+  for (int p = 0; p < 2; p++) {
+    int fw = p ? 172 : 640, fh = p ? 640 : 172;
+    std::vector<Rect> r;
+    r.push_back(MainLayout::status(p));
+    r.push_back(MainLayout::field(p));
+    r.push_back(MainLayout::ptt(p));
+    r.push_back(MainLayout::mute(p));
+    r.push_back(MainLayout::connect(p));
+    for (int i = 0; i < MainLayout::KEY_COUNT; i++) r.push_back(MainLayout::key(p, i));
+    if (p) r.push_back(MainLayout::volume(p));
+    bool inside = true, overlap = false;
+    for (size_t i = 0; i < r.size(); i++) {
+      if (r[i].x < 0 || r[i].y < 0 || r[i].x + r[i].w > fw || r[i].y + r[i].h > fh) inside = false;
+      for (size_t j = i + 1; j < r.size(); j++)
+        if (r[i].x < r[j].x + r[j].w && r[j].x < r[i].x + r[i].w && r[i].y < r[j].y + r[j].h && r[j].y < r[i].y + r[i].h) overlap = true;
+    }
+    CHECK(inside);
+    CHECK(!overlap);
+    // every character of a DTMF pad is present once
+    const char *k = MainLayout::keyChars(p);
+    for (const char *want = "0123456789*#ABCD"; *want; want++) {
+      int n = 0;
+      for (int i = 0; i < MainLayout::KEY_COUNT; i++) n += k[i] == *want;
+      CHECK(n == 1);
+    }
+  }
+  // landscape: Mute and Connect are the same width and the Talk button spans both
+  Rect m = MainLayout::mute(false), c = MainLayout::connect(false), t = MainLayout::ptt(false);
+  CHECK(m.w == c.w && t.x == m.x && t.x + t.w == c.x + c.w);
+}
+
+static void testAppAuth()
+{
+  using namespace appauth;
+  CHECK(validUser("KD4Z") && validUser("w1aw") && !validUser("") && !validUser("KD4Z-1") && !validUser("a b") && !validUser(std::string(65, 'A').c_str()));
+  // UUIDv4: fixed bytes give a fixed text, with the version and variant nibbles forced
+  uint8_t r[16];
+  for (int i = 0; i < 16; i++) r[i] = (uint8_t)(i * 17);
+  char id[37];
+  makeUuid(r, id);
+  CHECK(std::string(id) == "00112233-4455-4677-8899-aabbccddeeff");
+  CHECK(validUuid(id) && !validUuid("00112233-4455-4677-8899-aabbccddeef") && !validUuid("00112233x4455-4677-8899-aabbccddeeff"));
+  // request body, including a password that needs escaping
+  char body[400];
+  size_t n = buildRequest(body, sizeof(body), "KD4Z", "p\"w\\d\n", id);
+  CHECK(n == strlen(body) && std::string(body) ==
+        "{\"username\":\"KD4Z\",\"password\":\"p\\\"w\\\\d\\u000a\",\"client-id\":\"00112233-4455-4677-8899-aabbccddeeff\"}");
+  char small[20];
+  CHECK(buildRequest(small, sizeof(small), "KD4Z", "x", id) == 0);
+  // replies
+  char tok[80];
+  std::string hex(64, 'a');
+  CHECK(parseReply(("{\"status\": true, \"auth-token\" : \"" + hex + "\", \"request-id\":\"1\"}").c_str(), tok, sizeof(tok)) == Reply::Ok && hex == tok);
+  CHECK(parseReply("{\"status\":false,\"auth-token\":null}", tok, sizeof(tok)) == Reply::Refused && !tok[0]);
+  CHECK(parseReply("{\"status\":true,\"auth-token\":null}", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseReply("{\"status\":true,\"auth-token\":\"ab/cd\"}", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseReply("{\"status\":true,\"auth-token\":\"abcd", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseReply("<html>502</html>", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseReply(("{\"status\":true,\"auth-token\":\"" + hex + "\"}").c_str(), tok, 10) == Reply::Malformed);
+  // caller name: TOKEN/CALLSIGN with the callsign in upper case
+  char nm[96];
+  CHECK(makeCallingName("abc123", "kd4z", nm, sizeof(nm)) && std::string(nm) == "abc123/KD4Z");
+  CHECK(!makeCallingName(hex.c_str(), "kd4z", nm, 20) && !makeCallingName("", "kd4z", nm, sizeof(nm)));
+}
+
+int main()
+{
+  testUlaw();
+  testMd5();
+  testResampler();
+  testDtmf();
+  testJitter();
+  testProto();
+  testDns();
+  testAppAuth();
+  testRing();
+  testOrientation();
+  testLayout();
+  testTouchMap();
+  printf("%d checks, %d failures\n", checks, failures);
+  return failures ? 1 : 0;
+}

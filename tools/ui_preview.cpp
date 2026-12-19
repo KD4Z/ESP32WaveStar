@@ -1,0 +1,106 @@
+// Renders the firmware's UI to PPM files on the host: tools/ui_preview <outdir>   (then tools/ppm2png.py)
+#include "../firmware/src/ui/Ui.h"
+#include <stdio.h>
+#include <string.h>
+#include <vector>
+
+using namespace ui;
+
+static void save(const char *dir, const char *name, const std::vector<uint16_t> &px, int W, int H)
+{
+  char path[256];
+  snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
+  FILE *f = fopen(path, "wb");
+  fprintf(f, "P6\n%d %d\n255\n", W, H);
+  for (uint16_t p : px) {
+    uint8_t rgb[3] = { (uint8_t)(((p >> 11) & 31) * 255 / 31), (uint8_t)(((p >> 5) & 63) * 255 / 63), (uint8_t)((p & 31) * 255 / 31) };
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+  const char *dir = argc > 1 ? argv[1] : ".";
+  std::vector<uint16_t> px(W * H);
+  auto shot = [&](const char *name, const Model &m) {
+    gfx::Canvas c(px.data(), m.portrait ? H : W, m.portrait ? W : H);
+    Ui::render(c, m);
+    save(dir, name, px, c.width(), c.height());
+  };
+  Model base;
+  base.screen = Screen::Main;
+  base.wifiBars = 3;
+  base.battPct = 72;
+  snprintf(base.version, sizeof(base.version), "0.1.0");
+  snprintf(base.ip, sizeof(base.ip), "192.168.1.50");
+  snprintf(base.host, sizeof(base.host), "espwavestar-1a2b.local");
+  base.nowMs = 1000;
+
+  Model m = base;
+  shot("main_idle", m);
+  snprintf(m.typed, sizeof(m.typed), "2999");
+  shot("main_typed", m);
+  m = base; snprintf(m.lastNode, sizeof(m.lastNode), "55555");
+  shot("main_redial", m);
+  m = base; snprintf(m.typed, sizeof(m.typed), "55555");
+  m.link = Link::Calling; snprintf(m.node, sizeof(m.node), "55555"); m.nowMs = 1000;
+  shot("main_calling", m);
+  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; m.typed[0] = 0;
+  shot("main_connected", m);
+  m.rx = true; m.level = 62;
+  shot("main_rx", m);
+  m.rx = false; m.tx = true; m.level = 84; m.pressed = { Act::Ptt, 0 };
+  m.peak = 88;
+  shot("main_tx", m);
+  m.level = 20; m.peak = 24;
+  shot("main_tx_quiet", m);
+  m.level = 95; m.peak = 99; m.clip = true;
+  shot("main_tx_clip", m);
+  m.clip = false; m.peak = 0;
+  m.muted = true; m.level = 0; m.peak = 0;
+  shot("main_tx_muted", m);
+  m.muted = false; m.level = 84;
+  m.tx = false; m.rx = false; m.muted = true; m.pressed = {};
+  m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555");
+  snprintf(m.typed, sizeof(m.typed), "*31999");
+  shot("main_muted_dtmf", m);
+  m = base; m.link = Link::Failed; snprintf(m.node, sizeof(m.node), "99999"); snprintf(m.status, sizeof(m.status), "Authentication failed");
+  shot("main_failed", m);
+  m = base; m.pressed = { Act::Key, '5' }; snprintf(m.typed, sizeof(m.typed), "5");
+  snprintf(m.toast, sizeof(m.toast), "Node number is too long");
+  shot("main_pressed_toast", m);
+  m = base; m.screen = Screen::Settings; m.pressed = { Act::MicGain, 40 }; m.micGain = 40; m.pttLatch = true;
+  shot("settings", m);
+  m = base; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
+  shot("wifi_setup", m);
+  m = base; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");
+  shot("boot", m);
+  m = base; m.screen = Screen::Settings; m.wifiOpening = true;
+  shot("settings_wifi_opening", m);
+  m = base; m.screen = Screen::TouchTest; m.ttX = 570; m.ttY = 86; m.ttIndex = 11; m.ttTotal = 31;
+  shot("touch_test", m);
+  // portrait
+  m = base; m.portrait = true;
+  shot("p_main_idle", m);
+  snprintf(m.typed, sizeof(m.typed), "55555"); m.pressed = { Act::Key, '5' };
+  shot("p_main_typed", m);
+  m.pressed = {}; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555"); m.typed[0] = 0;
+  shot("p_main_connected", m);
+  m.tx = true; m.level = 70; m.peak = 88; m.pressed = { Act::Ptt, 0 };
+  shot("p_main_tx", m);
+  m.tx = false; m.rx = true; m.level = 60; m.pressed = {}; snprintf(m.typed, sizeof(m.typed), "*31999");
+  shot("p_main_rx", m);
+  m = base; m.portrait = true; m.link = Link::Connected; m.connectedSec = 754; snprintf(m.node, sizeof(m.node), "55555"); m.muted = true;
+  shot("p_main_muted", m);
+  m = base; m.portrait = true; m.screen = Screen::Settings; m.pttLatch = true; m.pressed = { Act::MicGain, 40 }; m.micGain = 40;
+  shot("p_settings", m);
+  m = base; m.portrait = true; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
+  shot("p_wifi_setup", m);
+  m = base; m.portrait = true; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");
+  shot("p_boot", m);
+  m = base; m.link = Link::Connected; m.connectedSec = 754; m.rttMs = 38; snprintf(m.node, sizeof(m.node), "55555");
+  m.tx = true; m.level = 70; m.peak = 88; m.pressed = { Act::Ptt, 0 };
+  shot("main_tx", m);
+  return 0;
+}
