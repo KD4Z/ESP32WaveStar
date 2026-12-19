@@ -9,7 +9,7 @@ IAX2 voice over Wi-Fi through the board's own microphones and speaker. Type a no
 
 The firmware runs on the board: display, touch, both microphones, speaker, Wi-Fi, the web page and the motion sensor work, and a full
 call (CallToken, MD5 authentication, DTMF, keying, voice both ways with echo) has been made against the **mock hub**
-(`tools/mock_asl_hub.py`). **Nothing has talked to a real AllStarLink node yet**, and the first-run Wi-Fi portal, registration and
+(`tools/mock_asl_hub.py`), and the first-run Wi-Fi portal, registration and
 the audio quality over a real link are still untested. `docs/RESEARCH.md` ends with the checklist; `docs/REQUIREMENTS.md` says which
 requirement is done and which is untested on hardware; `docs/TODO.md` lists what is planned next.
 
@@ -101,4 +101,4 @@ Hardware code is written from the vendor schematics and datasheets and Espressif
 only to learn what the board needs, not as a source of code (see `docs/PROVENANCE.md`). The AXS15231B panel driver under
 `firmware/src/hw/ExternLib` is Espressif's (Apache-2.0, headers kept), and the codec register sequences follow Espressif's
 `esp_codec_dev` (Apache-2.0). `net/Https.h` is the author's own code. Fonts are generated from Liberation Sans (SIL OFL 1.1).
-No licence file has been added yet.
+
