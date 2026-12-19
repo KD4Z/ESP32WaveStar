@@ -53,7 +53,7 @@ bool Iax2Client::sendNew(uint32_t now)
   uint8_t ie[240];
   IeWriter w(ie, sizeof(ie));
   w.u16(IE_VERSION, IAX_VERSION);
-  w.str(IE_CALLED_NUMBER, p_.called);
+  if (p_.called[0]) w.str(IE_CALLED_NUMBER, p_.called);  // absent, not empty: the far end then uses extension "s"
   if (p_.callingNumber[0]) {
     w.str(IE_CALLING_NUMBER, p_.callingNumber);
     w.str(IE_CALLING_ANI, p_.callingNumber);
@@ -345,6 +345,7 @@ void Iax2Client::handleIax(const FullHdr &h, const uint8_t *pl, size_t n, uint32
           hangup(now, "Unsupported codec");
           break;
         }
+        acceptMs_ = now;
         setState(CallState::Connected);
       }
       break;
@@ -354,7 +355,9 @@ void Iax2Client::handleIax(const FullHdr &h, const uint8_t *pl, size_t n, uint32
       break;
     case CMD_HANGUP:
       sendAck(h);
-      finish(ie.cause[0] ? ie.cause : "Remote hung up");
+      if (ie.cause[0]) finish(ie.cause);
+      else if (state_ == CallState::Connected && now - acceptMs_ < REFUSED_AFTER_ACCEPT_MS) finish(REASON_REFUSED_AFTER_ACCEPT);
+      else finish("Remote hung up");
       break;
     case CMD_PING: {
       sendFull(FT_IAX, CMD_PONG, nullptr, 0, now, true, &h.ts);

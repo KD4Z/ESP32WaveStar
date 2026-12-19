@@ -89,6 +89,11 @@ void IaxSession::onState(iax::CallState s, const char *detail)
         // a call that never came up is a failure; one that ended after it was up, or that we ended, is just over
         if (userEnded_) { n.link = ui::Link::Idle; n.status[0] = 0; }
         else if (wasConnected_) { n.link = ui::Link::Idle; snprintf(n.status, sizeof(n.status), "%s", detail); }
+        else if (!strcmp(detail, iax::REASON_REFUSED_AFTER_ACCEPT)) {
+          // accepted, then hung up with no reason: the node's own checks said no (see docs/RESEARCH.md)
+          n.link = ui::Link::Failed;
+          snprintf(n.status, sizeof(n.status), "%s", cfg_->authMode == Config::AUTH_WT ? "Node refused sign-in token" : "Node refused our node number/IP");
+        }
         else { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", detail); }
         break;
     }
@@ -162,7 +167,7 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
         break;
       }
       iax::CallParams p;
-      snprintf(p.called, sizeof(p.called), "%s", c.arg);
+      if (cfg_->authMode != Config::AUTH_WT) snprintf(p.called, sizeof(p.called), "%s", c.arg);
       if (cfg_->authMode == Config::AUTH_WT) {
         // Web Transceiver / App Authentication (ASL002): no node and no IAX user. A one-time token from the portal login goes
         // in the caller name as TOKEN/CALLSIGN and the node checks it with allstarlink.org. The token is used up by this call.
@@ -179,7 +184,12 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
           update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "Sign-in failed"); });
           break;
         }
-        snprintf(p.callingNumber, sizeof(p.callingNumber), "0");  // unverified: what a WT client should send as its number
+        // ASL3's [allstar-public] context has only extension "s" and takes the TARGET node from the calling number
+        // (Set(NODENUM=${CALLERID(num)}) ... Rpt(${NODENUM},X)). So: no called number, the node as the calling number, and the
+        // public user (MD5, fixed secret "allstar") that routes into that context. Checked against ASL3 on 2026-12-19.
+        snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", c.arg);
+        snprintf(p.username, sizeof(p.username), "allstar-public");
+        snprintf(p.secret, sizeof(p.secret), "allstar");
       } else {
         snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", cfg_->node);
         snprintf(p.callingName, sizeof(p.callingName), "%s", cfg_->callsign);

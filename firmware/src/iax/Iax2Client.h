@@ -18,6 +18,10 @@ struct Transport {
   virtual int recv(uint8_t *p, size_t cap) = 0;  // 0 when nothing is waiting
 };
 
+// Reason given for a call the far end accepted and then hung up within REFUSED_AFTER_ACCEPT_MS with no cause: what an ASL node
+// does when app_rpt or the dialplan rejects the caller after the IAX handshake (unknown node number, IP mismatch, bad token).
+constexpr const char *REASON_REFUSED_AFTER_ACCEPT = "Refused after accept";
+
 enum class CallState : uint8_t { Idle, Calling, Authenticating, Connected, Closing };
 
 struct Events {
@@ -31,7 +35,7 @@ struct Events {
 };
 
 struct CallParams {
-  char called[24] = "";         // called number: the node to link to (or the extension on a hub)
+  char called[24] = "";         // called number: the node to link to (or the extension on a hub); empty = none sent (extension "s")
   char callingNumber[24] = "";  // our node number
   char callingName[96] = "";    // shown by the far end (callsign); in Web Transceiver mode "TOKEN/CALLSIGN"
   char username[40] = "";       // IAX user on the far end; empty = none sent
@@ -75,7 +79,7 @@ class Iax2Client {
   };
   static constexpr int QUEUE = 10;
   static constexpr int MAX_TRIES = 6;
-  static constexpr uint32_t CONNECT_TIMEOUT_MS = 8000, IDLE_TIMEOUT_MS = 30000, PING_MS = 10000;
+  static constexpr uint32_t REFUSED_AFTER_ACCEPT_MS = 5000, CONNECT_TIMEOUT_MS = 8000, IDLE_TIMEOUT_MS = 30000, PING_MS = 10000;
 
   Transport &tp_;
   Events &ev_;
@@ -83,7 +87,7 @@ class Iax2Client {
   CallState state_ = CallState::Idle;
   uint16_t callNo_ = 0, remoteCall_ = 0;
   uint8_t oseq_ = 0, iseq_ = 0;
-  uint32_t startMs_ = 0, lastRxMs_ = 0, closeAtMs_ = 0, nextPingMs_ = 0, pingTs_ = 0, dtmfEndAtMs_ = 0;
+  uint32_t acceptMs_ = 0, startMs_ = 0, lastRxMs_ = 0, closeAtMs_ = 0, nextPingMs_ = 0, pingTs_ = 0, dtmfEndAtMs_ = 0;
   bool pingOut_ = false, tokenTried_ = false;
   uint8_t token_[128];
   size_t tokenLen_ = 0;

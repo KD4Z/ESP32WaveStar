@@ -29,11 +29,19 @@ difference is the configuration (`iaxUser`, `iaxSecret`, `hubHost`).
 **Web Transceiver / App Authentication (ASL002)** **[built; worked on hardware against the live portal and node 40894 on 2026-12-18]**: with
 `authMode=1` the device needs no node. Before each call, `net/AppAuth.cpp` POSTs `{"username","password","client-id"}` (portal callsign,
 website password, a UUIDv4 made once and kept in NVS) to `https://api.allstarlink.org/v1/appauth/request` and gets a one-use token
-(`auth-token`, SHA-256 hex, valid 1 day, 3 live per client-id/user, 1 request/s). The IAX2 `NEW` then carries **no username** and
-CALLING_NAME = `TOKEN/CALLSIGN` (callsign upper case); the node validates it with `api.allstarlink.org/v1/appauth/validate` in its
-`[allstar-public]` context. The legacy WT login (`/api/v2/auth-wt-legacy`) is deliberately not implemented: it is retired on the
-spec's timeline (apps stop on 2027-06-03). Calling number `0` and a blank context were accepted by that node. Still unsettled, to check with a capture: the CALLING_NUMBER a WT
-client should send (the code sends `0`), whether the node wants a CALLED_CONTEXT, and nodes whose admins have blocked WT access.
+(`auth-token`, SHA-256 hex, valid 1 day, 3 live per client-id/user, 1 request/s). The IAX2 `NEW` is shaped for ASL3's `[allstar-public]`
+context (read from the test node's `extensions.conf`, 2026-12-19): user `allstar-public`, MD5 secret `allstar`, **no CALLED_NUMBER** (that context
+has only extension `s`; an empty or present called number gives "No such context/extension"), the **target node as CALLING_NUMBER** (the
+dialplan does `Rpt(${CALLERID(num)},X)`), CALLING_NAME = `TOKEN/CALLSIGN`. The node validates the token with
+`api.allstarlink.org/v1/appauth/validate`. Earlier builds sent no user, called = node, calling = `0`; that worked on node 40894 but is
+rejected by a stock ASL3 node (ACCEPT, then a bare HANGUP). **Unverified with a real token**: the test node reached the "bad token" branch
+with a dummy one. Not yet checked on hardware in this shape.
+
+**Why standard mode fails on LAN/NAT:** a call with no secret is checked by `app_rpt` after ACCEPT: the calling number must be a node in the
+ASL directory and its registered IP must equal the packet's source IP, else a bare HANGUP follows (node log: "Reported node N cannot be found",
+"Node N IP a does not match link IP b", "Trying to link to self?"). The firmware reports this as "Node refused our node number/IP"
+(WT mode: "Node refused sign-in token").
+
 
 Not in v1, by decision: inbound calls (needs port forwarding; the optional HTTP registration only makes the node number resolve
 to this device), GSM/other codecs (ulaw only), VOX, echo cancellation, a hub-style multi-link, encryption of the IAX2 stream.
