@@ -522,9 +522,10 @@ void App::handleTouch(uint32_t now)
     tcx_ = x;
     tcy_ = y;
     if (m_.favOpen) {  // drag to scroll the list; a tap that stays put picks on release
-      if (abs(x - tx0_) > 10 || abs(y - ty0_) > 10) favMoved_ = true;
+      int ms = ui::FavLayout::maxScroll(m_.favCount);
+      // a finger that wanders is a scroll only when the list can scroll and the touch began on a row; otherwise it is a tap
+      if (ms > 0 && down_.act == Act::FavPick && (abs(x - tx0_) > 14 || abs(y - ty0_) > 14)) favMoved_ = true;
       if (favMoved_) {
-        int ms = ui::FavLayout::maxScroll(m_.favCount);
         m_.favScroll = (int16_t)constrain(m_.favScroll - (y - favLastY_), 0, ms);
         m_.pressed = {};
         dirty_ = true;
@@ -548,6 +549,9 @@ void App::handleTouch(uint32_t now)
     }
   } else if (!down && touching_) {
     touching_ = false;
+    if (m_.favOpen)
+      snprintf(favDbg_, sizeof(favDbg_), "release act=%d moved=%d swallow=%d dx=%d dy=%d orient=%d", (int)down_.act, (int)favMoved_,
+               (int)swallow_, tcx_ - tx0_, tcy_ - ty0_, (int)orient_.current());
     if (!swallow_) {
       const bool wasFav = m_.favOpen;
       if (wasFav && !favMoved_ && (down_.act == Act::FavPick || down_.act == Act::FavClose)) onAction(down_, false);
@@ -794,6 +798,7 @@ void App::openFavorites()
     toast("No favorites yet: nodes you connect to are added", 3000);
     return;
   }
+  snprintf(favDbg_, sizeof(favDbg_), "opened from orient=%d", (int)orient_.current());
   syncFavModel();
   m_.favScroll = 0;
   m_.favOpen = true;
@@ -934,6 +939,7 @@ String App::statusText()
   kv("lastTouch", String(lastTouchXY_ >> 16) + "," + String(lastTouchXY_ & 0xFFFF) + " act=" + String((int)lastHit_.act) + " arg=" + String(lastHit_.arg));
   kv("board", display_.revision());
   kv("orient", String((int)orient_.current()));
+  kv("favDbg", String(favDbg_));
   kv("imu", imu_.present() ? String(imuG_[0], 2) + "," + String(imuG_[1], 2) + "," + String(imuG_[2], 2) : String("missing"));
   kv("dac", dac_.ok() ? "ok" : "missing");
   kv("adc", adc_.ok() ? "ok" : "missing");

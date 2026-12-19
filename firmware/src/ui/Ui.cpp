@@ -235,14 +235,17 @@ void Ui::render(Canvas &c, const Model &m)
 {
   c.resetClip();
   c.clear(BG);
-  switch (m.screen) {
-    case Screen::Boot: renderBoot(c, m); break;
-    case Screen::WifiSetup: renderWifiSetup(c, m); break;
-    case Screen::Settings: renderSettings(c, m); break;
-    case Screen::TouchTest: renderTouchTest(c, m); break;
-    default: renderMain(c, m); break;
+  if (m.favOpen && !m.portrait && m.screen == Screen::Main) {
+    renderFavorites(c, m);  // it covers nearly the whole frame: the main screen is not drawn under it (a redraw costs real time)
+  } else {
+    switch (m.screen) {
+      case Screen::Boot: renderBoot(c, m); break;
+      case Screen::WifiSetup: renderWifiSetup(c, m); break;
+      case Screen::Settings: renderSettings(c, m); break;
+      case Screen::TouchTest: renderTouchTest(c, m); break;
+      default: renderMain(c, m); break;
+    }
   }
-  if (m.favOpen && !m.portrait && m.screen == Screen::Main) renderFavorites(c, m);
   if (m.toast[0] && m.screen != Screen::Boot) {
     int w = Canvas::textWidth(m.toast, FONT_BODYB) + 36;
     int cw = c.width(), ch = c.height();
@@ -539,8 +542,6 @@ void Ui::renderMain(Canvas &c, const Model &m)
 void Ui::renderFavorites(Canvas &c, const Model &m)
 {
   Rect pn = FavLayout::panel(), cl = FavLayout::close(), ls = FavLayout::list();
-  c.fillRect(0, 0, c.width(), c.height(), BG, 150);  // the screen behind steps back
-  c.shadow(pn.x, pn.y, pn.w, pn.h, 14, 8, hex(0x000000), 160);
   c.fillRoundRect(pn.x, pn.y, pn.w, pn.h, 14, CARD);
   c.strokeRoundRect(pn.x, pn.y, pn.w, pn.h, 14, 1.0f, EDGE);
   c.text(pn.x + 16, pn.y + 9, "Favorites", FONT_BODYB, TEXT);

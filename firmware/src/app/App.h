@@ -123,6 +123,7 @@ class App : public web::Api {
   fav::List favs_;
   bool favMoved_ = false, favLong_ = false;
   int favLastY_ = 0;
+  char favDbg_[72] = "";  // the last favourites touch event, for /api/status (diagnosis)
   char lookupNode_[12] = "";
   uint32_t lookupAt_ = 0;
   int rssiDbm_ = 0;
