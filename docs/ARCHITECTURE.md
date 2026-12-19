@@ -40,7 +40,7 @@ IAX voice -> JitterBuffer (20 ms slots) -> ulaw decode -> [silent while keyed] -
           -> FIR interpolate 1:6 -> I2S TX 48 kHz stereo (mono duplicated) -> ES8311 -> amplifier (EXIO7) -> speaker
 ```
 Both I2S directions run off one clock, so reading 960 frames and writing 960 frames each take 20 ms: the loop needs no timer.
-The amplifier is switched on while linked or sounding and off 1.5 s after the last sound (no idle hiss). The DMA keeps 60 ms per
+The amplifier is switched on while linked, while the screen is awake (on and not dimmed) or sounding, and off 1.5 s after the last of those (no hiss while the device sleeps). The DMA keeps 60 ms per
 direction; a loop that runs late shows up as `audioLate` in `/api/status`.
 
 Cost (estimate, not measured on the S3): the two FIRs are about 3 MMAC/s of float, a few percent of one core.

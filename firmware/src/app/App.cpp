@@ -206,6 +206,9 @@ void App::loop()
   updateOrientation(now);
   syncModel(now);
   setBacklightFor(now);
+  // The amplifier stays on while linked and while the screen is awake (on and not dimmed), so the first key beep after a
+  // pause is not lost to the amplifier's start-up. It switches off 1.5 s after the screen dims or turns off.
+  audio_.setSpeakerWanted(m_.link == Link::Connected || (displayOn_ && !dimmed_));
   render(now);
   vTaskDelay(pdMS_TO_TICKS(4));
 }
@@ -342,7 +345,6 @@ void App::syncModel(uint32_t now)
   if (snap_.link != prev) {
     prevLink_ = snap_.link;
     if (snap_.link == Link::Connected) {
-      audio_.setSpeakerWanted(true);
       if (cfg_.keyBeeps) audio_.chime(true);
       snprintf(lastNode_, sizeof(lastNode_), "%s", snap_.node);
       Preferences p;
@@ -351,7 +353,6 @@ void App::syncModel(uint32_t now)
       p.end();
       m_.typed[0] = 0;
     } else if (prev == Link::Connected) {
-      audio_.setSpeakerWanted(false);
       if (tx_) stopTx();
       if (cfg_.keyBeeps) audio_.chime(false);
       m_.typed[0] = 0;

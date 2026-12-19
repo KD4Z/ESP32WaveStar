@@ -27,7 +27,7 @@ class AudioEngine {
   void setVolume(int pct) { volume_ = constrain(pct, 0, 100); }
   void setMicGain(int pct);        // 0..100 -> ES7210 PGA step
   void setMicChannel(int ch) { micChannel_ = ch; }  // 0 = MIC1, 1 = MIC2, 2 = both
-  void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked
+  void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked or the screen is awake
   void setLoopback(bool on) { loopback_ = on; }            // bring-up: mic straight to the speaker (can howl)
   bool loopback() const { return loopback_; }
 
