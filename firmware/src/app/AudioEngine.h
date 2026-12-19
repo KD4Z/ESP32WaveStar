@@ -60,10 +60,11 @@ class AudioEngine {
   volatile int volume_ = 60, micChannel_ = 2, rxLevel_ = 0, txLevel_ = 0, txPeak_ = 0;
   volatile bool txClip_ = false;
   volatile uint32_t txDropped_ = 0, lateLoops_ = 0;
-  // key-beep generator (8 kHz): two frequencies for a number of samples
-  volatile float toneF1_ = 0, toneF2_ = 0, toneAmp_ = 0;
-  volatile int toneLeft_ = 0;
-  volatile uint32_t toneSeq_ = 0;
+  // key-beep requests: the UI thread posts one (the latest wins), the audio task takes it once per frame and then owns all
+  // playback state itself. The spinlock covers the whole request, so a frame never sees half of one.
+  struct ToneRequest { float f1 = 0, f2 = 0, amp = 0; int samples = 0; bool pending = false; };
+  ToneRequest toneReq_;
+  portMUX_TYPE toneMux_ = portMUX_INITIALIZER_UNLOCKED;
 };
 
 }  // namespace app

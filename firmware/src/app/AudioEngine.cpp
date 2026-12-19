@@ -36,11 +36,13 @@ void AudioEngine::setMicGain(int pct)
 
 void AudioEngine::tone(float f1, float f2, int ms, float amp)
 {
-  toneF1_ = f1;
-  toneF2_ = f2;
-  toneAmp_ = amp;
-  toneLeft_ = ms * 8;
-  toneSeq_ = toneSeq_ + 1;
+  portENTER_CRITICAL(&toneMux_);
+  toneReq_.f1 = f1;
+  toneReq_.f2 = f2;
+  toneReq_.amp = amp;
+  toneReq_.samples = ms * 8;
+  toneReq_.pending = true;
+  portEXIT_CRITICAL(&toneMux_);
 }
 
 void AudioEngine::keyBeep(char key)
@@ -70,6 +72,8 @@ void AudioEngine::run()
   bool ampOn = false, concealedOnce = false;
   uint32_t ampOffAt = 0, lastLoopMs = millis();
   float toneP1 = 0, toneP2 = 0;
+  float toneF1 = 0, toneF2 = 0, toneAmp = 0;  // the beep being played: owned by this task
+  int toneLeft = 0;
 
   // prime the DAC so the first write does not underrun
   memset(out48, 0, sizeof(out48));
@@ -142,13 +146,22 @@ void AudioEngine::run()
     for (int i = 0; i < FRAME8; i++) spk8[i] = dsp::clip16(spk8[i] * vol);
 
     // key beeps and chimes ride on top, at a level of their own
-    bool beeping = toneLeft_ > 0;
+    portENTER_CRITICAL(&toneMux_);
+    if (toneReq_.pending) {
+      toneReq_.pending = false;
+      toneF1 = toneReq_.f1;
+      toneF2 = toneReq_.f2;
+      toneAmp = toneReq_.amp;
+      toneLeft = toneReq_.samples;
+    }
+    portEXIT_CRITICAL(&toneMux_);
+    bool beeping = toneLeft > 0;
     if (beeping) {
-      float w1 = 2 * (float)M_PI * toneF1_ / 8000.0f, w2 = 2 * (float)M_PI * toneF2_ / 8000.0f;
+      float w1 = 2 * (float)M_PI * toneF1 / 8000.0f, w2 = 2 * (float)M_PI * toneF2 / 8000.0f;
       float bv = volume_ <= 0 ? 0.0f : 0.35f + 0.65f * volume_ / 100.0f;
-      for (int i = 0; i < FRAME8 && toneLeft_ > 0; i++, toneLeft_ = toneLeft_ - 1) {
-        float env = toneLeft_ < 24 ? toneLeft_ / 24.0f : 1.0f;  // short release
-        float s = toneAmp_ * bv * env * (sinf(toneP1) + (toneF2_ > 0 ? sinf(toneP2) : 0.0f));
+      for (int i = 0; i < FRAME8 && toneLeft > 0; i++, toneLeft--) {
+        float env = toneLeft < 24 ? toneLeft / 24.0f : 1.0f;  // short release
+        float s = toneAmp * bv * env * (sinf(toneP1) + (toneF2 > 0 ? sinf(toneP2) : 0.0f));
         spk8[i] = dsp::clip16(spk8[i] + s);
         toneP1 += w1;
         toneP2 += w2;
