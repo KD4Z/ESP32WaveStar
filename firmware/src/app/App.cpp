@@ -217,6 +217,22 @@ void App::loop()
   vTaskDelay(pdMS_TO_TICKS(4));
 }
 
+void App::showSignalAndBattery()
+{
+  static const char *const level[5] = { "poor", "weak", "fair", "good", "great" };
+  char a[40], b[40], msg[48];
+  int bars = wifiBars();
+  if (bars < 0) snprintf(a, sizeof(a), "Wi-Fi: not connected");
+  else if (m_.portrait) snprintf(a, sizeof(a), "Signal: %s", level[bars]);  // the narrow screen has no room for the dBm
+  else snprintf(a, sizeof(a), "Signal: %s (%d dBm)", level[bars], rssiDbm_);
+  int pct = battery_.percent();
+  if (pct < 0) snprintf(b, sizeof(b), "Battery: no reading");
+  else if (m_.portrait) snprintf(b, sizeof(b), "%s: %d%%", battery_.charging() ? "Charging" : "Battery", pct);
+  else snprintf(b, sizeof(b), "Battery: %d%%%s", pct, battery_.charging() ? " (charging)" : "");
+  snprintf(msg, sizeof(msg), "%s\n%s", a, b);
+  toast(msg, 3000);
+}
+
 int App::wifiBars() const
 {
   if (WiFi.status() != WL_CONNECTED) return -1;
@@ -594,6 +610,7 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::Connect: onConnectPressed(); break;
     case Act::Ptt: pttDown(); break;
     case Act::Mute: toggleMute(); break;
+    case Act::Status: showSignalAndBattery(); break;
     case Act::OpenSettings: m_.screen = Screen::Settings; break;
     case Act::Back:
       if (m_.screen == Screen::WifiSetup) closePortal();

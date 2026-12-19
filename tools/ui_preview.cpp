@@ -93,6 +93,12 @@ int main(int argc, char **argv)
   shot("p_main_rx", m);
   m = base; m.portrait = true; m.link = Link::Connected; m.connectedSec = 754; m.linkCount = 55; snprintf(m.node, sizeof(m.node), "55555"); m.muted = true;
   shot("p_main_muted", m);
+  m = base; m.portrait = true; m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "55555"); m.pressed = { Act::Status, 0 };
+  snprintf(m.toast, sizeof(m.toast), "Signal: great\nCharging: 100%%");
+  shot("p_status_toast", m);
+  m = base; m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "55555");
+  snprintf(m.toast, sizeof(m.toast), "Signal: good (-62 dBm)\nBattery: 78%%");
+  shot("status_toast", m);
   m = base; m.portrait = true; m.screen = Screen::Settings; m.pttLatch = true; m.pressed = { Act::MicGain, 40 }; m.micGain = 40;
   shot("p_settings", m);
   m = base; m.portrait = true; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");

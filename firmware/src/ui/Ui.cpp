@@ -247,16 +247,26 @@ void Ui::render(Canvas &c, const Model &m)
     }
   }
   if (m.toast[0] && m.screen != Screen::Boot) {
-    int w = Canvas::textWidth(m.toast, FONT_BODYB) + 36;
+    // a '\n' in the message makes a second line
+    char l1[48], l2[48] = "";
+    snprintf(l1, sizeof(l1), "%s", m.toast);
+    if (char *nl = strchr(l1, '\n')) { *nl = 0; snprintf(l2, sizeof(l2), "%s", nl + 1 - l1 + m.toast); }
+    const int lines = l2[0] ? 2 : 1, h = lines == 2 ? 58 : 36, rad = lines == 2 ? 20 : 18;
+    int tw = Canvas::textWidth(l1, FONT_BODYB), tw2 = lines == 2 ? Canvas::textWidth(l2, FONT_BODYB) : 0;
+    int w = (tw > tw2 ? tw : tw2) + 36;
     int cw = c.width(), ch = c.height();
     if (w > cw - 12) w = cw - 12;
-    int x = (cw - w) / 2, y = ch - 50;
-    c.shadow(x, y, w, 36, 18, 6, hex(0x000000), 140);
-    c.fillRoundRect(x, y, w, 36, 18, hex(0x2B3A4D));
-    c.strokeRoundRect(x, y, w, 36, 18, 1.0f, hex(0xFFFFFF), 40);
+    int x = (cw - w) / 2, y = ch - 14 - h;
+    c.shadow(x, y, w, h, rad, 6, hex(0x000000), 140);
+    c.fillRoundRect(x, y, w, h, rad, hex(0x2B3A4D));
+    c.strokeRoundRect(x, y, w, h, rad, 1.0f, hex(0xFFFFFF), 40);
     char fit[56];
-    ellipsize(fit, sizeof(fit), m.toast, FONT_BODYB, w - 36);
+    ellipsize(fit, sizeof(fit), l1, FONT_BODYB, w - 36);
     c.text(cw / 2, y + 9, fit, FONT_BODYB, TEXT, Align::Center);
+    if (lines == 2) {
+      ellipsize(fit, sizeof(fit), l2, FONT_BODYB, w - 36);
+      c.text(cw / 2, y + 31, fit, FONT_BODYB, TEXT, Align::Center);
+    }
   }
 }
 
@@ -708,6 +718,7 @@ Hit Ui::hit(const Model &m, int x, int y)
   if (MainLayout::mute(P).contains(x, y)) return { Act::Mute, 0 };
   if (MainLayout::connect(P).contains(x, y)) return { Act::Connect, 0 };
   if (MainLayout::gear(P).contains(x, y)) return { Act::OpenSettings, 0 };
+  if (MainLayout::statusIcons(P).contains(x, y)) return { Act::Status, 0 };
   if (MainLayout::field(P).contains(x, y)) return { Act::Field, 0 };
   Rect v = MainLayout::volume(P);
   if (v.contains(x, y) && x >= v.x + 24) return { Act::Volume, sliderValue(x, v.x + 30, v.w - 38) };

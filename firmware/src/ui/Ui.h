@@ -14,6 +14,7 @@ struct Rect {
 // Layout of the main screen, shared by drawing and hit testing. p: portrait (172x640) instead of landscape (640x172).
 struct MainLayout {
   static Rect status(bool p) { return p ? Rect{ 8, 8, 156, 134 } : Rect{ 8, 8, 140, 156 }; }
+  static Rect statusIcons(bool p) { return { 10, 6, 78, 40 }; }  // Wi-Fi bars and battery, top left of the status card
   static Rect gear(bool p) { return p ? Rect{ 122, 6, 40, 40 } : Rect{ 108, 6, 40, 40 }; }
   // landscape: inside the status card; portrait: a card of its own under the keypad
   static Rect volume(bool p) { return p ? Rect{ 14, 532, 144, 28 } : Rect{ 14, 132, 128, 28 }; }

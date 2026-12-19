@@ -14,6 +14,7 @@ enum class Act : uint8_t {
   Field,     // the digit display: a long press opens the favourites list
   FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
   FavClose,  // the list's close button, or a tap outside it
+  Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
 
 struct Hit {

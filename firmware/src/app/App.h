@@ -70,6 +70,7 @@ class App : public web::Api {
   void startTx();
   void stopTx();
   void toast(const char *msg, uint32_t ms = 1800);
+  void showSignalAndBattery();
   void setBacklightFor(uint32_t now);
   void openPortal();
   void closePortal();
