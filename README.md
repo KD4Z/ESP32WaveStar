@@ -71,17 +71,15 @@ All images are rendered by the same drawing code the board runs (`tools/ui_previ
 
 ### Portrait (board held upright)
 
-| Image | What it shows |
-|---|---|
-| ![idle](docs/screens/p_main_idle.png) | **Idle**, with the classic 4x4 telephone pad: the letters A-D sit in the right-hand column. |
-| ![typed](docs/screens/p_main_typed.png) | **Node number typed** and a key pressed. |
-| ![connected](docs/screens/p_main_connected.png) | **Connected.** Status card on top, DTMF pad, TALK, the volume slider and Mute / Disconnect at the bottom. |
-| ![muted](docs/screens/p_main_muted.png) | **Microphone muted** in portrait (not keyed). |
-| ![rx](docs/screens/p_main_rx.png) | **Receiving** while DTMF is being sent. |
-| ![tx](docs/screens/p_main_tx.png) | **On air** with the transmit meter and verdict. |
-| ![settings](docs/screens/p_settings.png) | **Settings**, stacked for the narrow screen. |
-| ![wifi](docs/screens/p_wifi_setup.png) | **Wi-Fi setup**, one step under another. |
-| ![boot](docs/screens/p_boot.png) | **Boot.** |
+![portrait, connected](docs/screens/p_main_connected.png)
+
+**Connected**, portrait: status card on top, DTMF pad, TALK, the volume slider and Mute / Disconnect at the bottom.
+
+### Web page link map
+
+While connected, the settings web page draws a map of the nodes linked to the node you called: teal lines are transceive, amber receive only, dotted grey still connecting. Callsigns are printed along each line and in the hover text.
+
+![web page link map](docs/screens/webpage_link_map.png)
 
 ## Tests (no board needed)
 
