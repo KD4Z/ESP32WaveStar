@@ -910,6 +910,7 @@ String App::statusText()
   static const char *LINK[] = { "Ready", "Looking up", "Calling", "Signing in", "Connected", "Call failed" };
   kv("link", LINK[(int)s.link]);
   kv("node", s.node);
+  kv("links", s.link == Link::Connected ? session_.linksText() : String());
   kv("status", s.status);
   kv("rx", s.rx ? "1" : "0");
   kv("tx", tx_ ? "1" : "0");

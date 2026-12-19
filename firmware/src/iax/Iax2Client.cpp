@@ -264,7 +264,7 @@ void Iax2Client::handleFull(const uint8_t *p, size_t n, uint32_t now)
       break;
     case FT_TEXT: {
       sendAck(h);
-      char t[160];
+      char t[400];   // the "L" link list of a busy hub runs to a few hundred bytes
       copyStr(t, sizeof(t), pl, plen);
       ev_.onText(t);
       break;

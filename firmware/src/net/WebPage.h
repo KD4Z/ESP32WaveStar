@@ -47,6 +47,8 @@ td input[type=checkbox]{transform:scale(1.2);margin:0 0 0 6px}button.ib{padding:
 <div style="overflow-x:auto"><table id="favt"></table></div>
 <div class="row" style="margin-top:12px"><button onclick="favAdd()">Add node</button><button onclick="favLook()">Look up callsigns</button><button class="pri" onclick="favSave()">Save favorites</button><span id="favmsg"></span></div></div>
 
+<div class="card"><h2>Link map</h2><div id="mapnote" class="hint" style="margin:-4px 0 8px"></div><div style="position:relative"><svg id="map" viewBox="0 0 900 560" style="width:100%;height:auto;display:none"></svg><div id="maptip" style="position:absolute;display:none;pointer-events:none;background:#1c2632;border:1px solid #2dd4bf;border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>
+
 <div class="card"><h2>Diagnostics</h2><div class="row" style="margin-bottom:12px">
 <button onclick="cmd('loopback')">Mic &rarr; speaker test</button><button onclick="cmd('reboot')">Restart</button>
 <button onclick="if(confirm('Forget the Wi-Fi network and open the setup portal?'))cmd('forgetwifi')">Forget Wi-Fi</button></div>
@@ -75,7 +77,7 @@ async function cmd(n,a){const r=await fetch('/api/cmd',{method:'POST',body:'name
 async function poll(){try{const s=kv(await(await fetch('/api/status')).text());const L=$('link');L.textContent=s.link;L.className='pill '+(s.link==='Connected'?'on':(/Calling|Looking|Signing/.test(s.link)?'busy':(s.link==='Call failed'?'bad':'')));
 $('mutebtn').textContent=s.muted==='1'?'Unmute':'Mute';
 const rows=[['Node',s.node||'-'],['Detail',s.status||'-'],['Receiving',s.rx==='1'?'yes':'no'],['Transmitting',s.tx==='1'?'yes':'no'],['Round trip',s.rtt+' ms'],['Jitter',s.jitterMs+' ms, buffer '+s.jitterFrames+'/'+s.jitterTarget+' frames, late '+s.late+', concealed '+s.concealed],['Voice frames',s.voiceRx+' in, '+s.voiceTx+' out, '+s.retrans+' retransmits'],['Wi-Fi',s.ip+' ('+s.rssi+' dBm)'],['Registration',s.reg],['Hardware','board '+s.board+', DAC '+s.dac+', mic ADC '+s.adc+', touch '+s.touch],['Memory',s.heap+' B heap, '+s.psram+' B PSRAM'],['Uptime / version',s.uptime+' s, v'+s.version]];
-$('stat').innerHTML=rows.map(r=>`<span>${r[0]}</span><span>${r[1]}</span>`).join('');$('log').textContent=await(await fetch('/api/log')).text()}catch(e){}}
+$('stat').innerHTML=rows.map(r=>`<span>${r[0]}</span><span>${r[1]}</span>`).join('');$('log').textContent=await(await fetch('/api/log')).text();drawMap(s)}catch(e){}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 let FAV=[];const FC=['node','label','server','desc','loc'];
 function favRender(){$('favt').innerHTML='<tr><th>Keep</th><th>Node</th><th>Callsign</th><th>Server</th><th>Description</th><th>Location</th><th></th></tr>'+FAV.map((e,i)=>`<tr><td><input type="checkbox" ${e.keep?'checked':''} onchange="FAV[${i}].keep=this.checked"></td>`+FC.map(k=>`<td><input value="${esc(e[k])}" ${k==='node'?'inputmode="numeric" maxlength="8" style="width:96px"':''} oninput="FAV[${i}].${k}=this.value"></td>`).join('')+`<td style="white-space:nowrap"><button class="ib" onclick="favMove(${i},-1)">&uarr;</button> <button class="ib" onclick="favMove(${i},1)">&darr;</button> <button class="ib stop" onclick="FAV.splice(${i},1);favRender()">&times;</button></td></tr>`).join('')}
@@ -92,5 +94,46 @@ try{const r=await fetch('https://stats.allstarlink.org/api/stats/'+e.node);if(!r
 const fr=t(j.node_frequency),si=t(sv.SiteName);
 if(!e.label)e.label=t(j.callsign);if(!e.server)e.server=t(sv.Server_Name);if(!e.desc)e.desc=fr&&si&&fr!==si?fr+' - '+si:(fr||si);if(!e.loc)e.loc=t(sv.Location);n++}catch(x){bad++}}
 favRender();favMsg('Looked up '+n+(bad?', '+bad+' not found':'')+'. Save to keep them.',bad===0)}
+// Link map: this device -> the node we called (hub) -> every node the hub reports as linked. Entries are mode letter + node:
+// T transceive, R receive only (monitor), C connecting.
+// Callsign lookups. The listing site answers a burst with HTTP 429, so ask one node at a time, back off when told to, and keep
+// answers (also "unknown node") in localStorage so a reload does not ask again.
+let NI={};try{NI=JSON.parse(localStorage.getItem('wsNI')||'{}')}catch(x){}
+const NQ=[];let nbusy=false,nwait=0;
+function nodeName(n){if(NI[n]!==undefined||NQ.includes(n))return;NQ.push(n);nrun()}
+async function nrun(){if(nbusy)return;nbusy=true;
+while(NQ.length){const n=NQ[0];if(Date.now()<nwait){await new Promise(r=>setTimeout(r,nwait-Date.now()));continue}
+try{const r=await fetch('https://stats.allstarlink.org/api/stats/'+n);
+if(r.status===429){nwait=Date.now()+8000;continue}
+NQ.shift();if(r.ok){const j=(await r.json()).node||{};NI[n]=String(j.callsign||'').trim()}else if(r.status===404)NI[n]='';
+try{localStorage.setItem('wsNI',JSON.stringify(NI))}catch(x){}}
+catch(x){NQ.shift();nwait=Date.now()+3000}   // network error: skip this node for now, it is asked again on the next map draw
+await new Promise(r=>setTimeout(r,600))}
+nbusy=false}
+const DOTS=[];
+function drawMap(s){const svg=$('map'),note=$('mapnote');
+if(s.link!=='Connected'){drawMap.last='';svg.style.display='none';note.textContent='Connect to a node to see the nodes linked to it.';return}
+const L=(s.links||'').split(',').filter(x=>/^[A-Za-z]\d+$/.test(x.trim())).map(x=>({m:x.trim()[0].toUpperCase(),n:x.trim().slice(1)}));
+const seen=new Set(),ls=L.filter(e=>e.n!==s.node&&!seen.has(e.n)&&seen.add(e.n));
+note.textContent=ls.length?ls.length+' node'+(ls.length>1?'s':'')+' linked to '+s.node+'. Solid teal: transceive (audio both ways). Solid amber: receive only (monitor). Dotted grey: still connecting.':'No link list received from '+s.node+' yet (it is sent every few seconds, and only by nodes that have other links).';
+ls.forEach(e=>nodeName(e.n));nodeName(s.node);
+const sig=s.node+'|'+ls.map(e=>e.m+e.n+(NI[e.n]||'')).join()+(NI[s.node]||'');if(sig===drawMap.last)return;drawMap.last=sig;   // redrawing would drop a hover tooltip
+const cx=450,cy=280,col={T:'#2dd4bf',R:'#f59e0b',C:'#8896a8'},N=ls.length,two=N>24,sm=N>16;let h='',d='';DOTS.length=0;
+// The callsign (node number until it is known) is printed outward along the line from the hub; inner-ring nodes are hover-only
+const lab=(x,y,cx,cy,n)=>{const a=Math.atan2(y-cy,x-cx),L=Math.cos(a)<0,deg=a*180/Math.PI+(L?180:0),t=esc(NI[n]||n);return `<text transform="translate(${x},${y}) rotate(${deg}) translate(${L?-13:13},0)" text-anchor="${L?'end':'start'}" dominant-baseline="central" fill="#8896a8" font-size="${sm?10:12}">${t}</text>`};
+ls.forEach((e,i)=>{const a=2*Math.PI*i/N-Math.PI/2,k=two&&i%2?0.62:1,x=cx+Math.cos(a)*330*k,y=cy+Math.sin(a)*190*k,c=col[e.m]||col.C,tip=e.n+(NI[e.n]?'  '+NI[e.n]:'')+'  ('+({T:'transceive',R:'receive only',C:'connecting'}[e.m]||e.m)+')';
+h+=`<line pointer-events="none" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${sm?1.5:2}" ${e.m==='C'?'stroke-dasharray="5 4"':''} opacity=".7"/>`;
+DOTS.push([x,y,tip]);d+=`<g><circle cx="${x}" cy="${y}" r="${sm?6:9}" fill="#0a0e13" stroke="${c}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+(two&&i%2?'':lab(x,y,cx,cy,e.n))+'</g>'});h+=d;   // dots after all the lines, so no line sits over a dot and blocks its hover
+h+=`<circle cx="${cx}" cy="${cy}" r="22" fill="#0e3b26" stroke="#22c55e" stroke-width="3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#e8eef4" font-size="11" font-weight="700">${esc(s.node)}</text>`;
+if(NI[s.node])h+=`<text x="${cx}" y="${cy+38}" text-anchor="middle" fill="#8896a8" font-size="11">${esc(NI[s.node])}</text>`;
+h+=`<rect x="12" y="12" width="104" height="30" rx="8" fill="#1c2632" stroke="#2dd4bf"/><text x="64" y="32" text-anchor="middle" fill="#e8eef4" font-size="12">This device</text><line x1="116" y1="27" x2="${cx-20}" y2="${cy-8}" stroke="#22c55e" stroke-width="2"/>`;
+svg.innerHTML=h;svg.style.display='block'}
+// Own tooltip: the draw is repeated when callsigns arrive, which would cancel a browser title tooltip
+$('map').addEventListener('mousemove',ev=>{const sv=$('map'),t=$('maptip'),m=sv.getScreenCTM();if(!m){return}
+const pt=sv.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const q=pt.matrixTransform(m.inverse());let best=null,bd=18*18;
+for(const d of DOTS){const dx=d[0]-q.x,dy=d[1]-q.y,dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=d}}
+if(!best){t.style.display='none';return}
+const b=sv.parentNode.getBoundingClientRect();t.textContent=best[2];t.style.display='block';t.style.left=Math.max(0,Math.min(ev.clientX-b.left+12,b.width-t.offsetWidth-4))+'px';t.style.top=(ev.clientY-b.top+14)+'px'});
+$('map').addEventListener('mouseleave',()=>{$('maptip').style.display='none'});
 build();$('c_authMode').onchange=sync;load();favLoad();poll();setInterval(poll,1500);
 </script></body></html>)HTML";

@@ -53,6 +53,14 @@ void IaxSession::addLog(const char *line)
   xSemaphoreGive(mx_);
 }
 
+String IaxSession::linksText()
+{
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  String s = links_;
+  xSemaphoreGive(mx_);
+  return s;
+}
+
 String IaxSession::logText()
 {
   String out;
@@ -116,7 +124,12 @@ void IaxSession::onRemoteKey(bool keyed)
 
 void IaxSession::onText(const char *text)
 {
-  char line[80];
+  if (text[0] == 'L' && (text[1] == ' ' || !text[1])) {
+    xSemaphoreTake(mx_, portMAX_DELAY);
+    snprintf(links_, sizeof(links_), "%s", text[1] ? text + 2 : "");
+    xSemaphoreGive(mx_);
+  }
+  char line[120];
   snprintf(line, sizeof(line), "text: %s", text);
   addLog(line);
 }
@@ -144,6 +157,9 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
       keyed_ = false;
       audio_->jitter.configure(cfg_->jitterMin, cfg_->jitterMax);
       audio_->jitter.reset();
+      xSemaphoreTake(mx_, portMAX_DELAY);
+      links_[0] = 0;
+      xSemaphoreGive(mx_);
       update([&](SessionSnapshot &n) {
         n = SessionSnapshot();
         n.seq = snap_.seq;

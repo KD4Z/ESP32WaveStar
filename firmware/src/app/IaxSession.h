@@ -39,6 +39,8 @@ class IaxSession : public iax::Events {
   SessionSnapshot snapshot();
   // Last log lines, newest last, for the web page.
   String logText();
+  // The hub's list of linked nodes from its "L" text frames, e.g. "T29931,T41170,R5674". Empty when not connected.
+  String linksText();
 
  private:
   enum class CmdType : uint8_t { Connect, Disconnect, Key, Dtmf };
@@ -72,8 +74,9 @@ class IaxSession : public iax::Events {
   bool keyed_ = false, wasConnected_ = false, userEnded_ = false;
   uint32_t unkeyAtMs_ = 0;
   bool unkeyPending_ = false;
-  char log_[12][80] = {};
+  char log_[12][120] = {};
   int logCount_ = 0;
+  char links_[400] = "";
 };
 
 }  // namespace app
