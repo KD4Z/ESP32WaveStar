@@ -214,10 +214,11 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
         }
         // ASL3's [allstar-public] context has only extension "s" and takes the TARGET node from the calling number
         // (Set(NODENUM=${CALLERID(num)}) ... Rpt(${NODENUM},X)). So: no called number, the node as the calling number, and the
-        // public user (MD5, fixed secret "allstar") that routes into that context. Checked against ASL3 on 2026-12-19.
+        // public user (MD5, secret "allstar" unless changed) that routes into that context. Checked against ASL3 on 2026-12-19.
         snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", c.arg);
         snprintf(p.username, sizeof(p.username), "allstar-public");
-        snprintf(p.secret, sizeof(p.secret), "allstar");
+        // the public default is "allstar"; only our own node (Station node) is assumed to have a changed [allstar-public] secret; it gets the IAX secret, all others the default
+        snprintf(p.secret, sizeof(p.secret), "%s", (cfg_->iaxSecret[0] && cfg_->node[0] && !strcmp(cfg_->node, c.arg)) ? cfg_->iaxSecret : "allstar");
       } else {
         snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", cfg_->node);
         snprintf(p.callingName, sizeof(p.callingName), "%s", cfg_->callsign);

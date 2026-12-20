@@ -30,7 +30,7 @@ difference is the configuration (`iaxUser`, `iaxSecret`, `hubHost`).
 `authMode=1` the device needs no node. Before each call, `net/AppAuth.cpp` POSTs `{"username","password","client-id"}` (portal callsign,
 website password, a UUIDv4 made once and kept in NVS) to `https://api.allstarlink.org/v1/appauth/request` and gets a one-use token
 (`auth-token`, SHA-256 hex, valid 1 day, 3 live per client-id/user, 1 request/s). The IAX2 `NEW` is shaped for ASL3's `[allstar-public]`
-context (read from the test node's `extensions.conf`, 2026-12-19): user `allstar-public`, MD5 secret `allstar`, **no CALLED_NUMBER** (that context
+context (read from the test node's `extensions.conf`, 2026-12-19): user `allstar-public`, MD5 secret `allstar` (for one node whose secret was changed, `iaxSecret` is sent only when the called node equals the Station node number), **no CALLED_NUMBER** (that context
 has only extension `s`; an empty or present called number gives "No such context/extension"), the **target node as CALLING_NUMBER** (the
 dialplan does `Rpt(${CALLERID(num)},X)`), CALLING_NAME = `TOKEN/CALLSIGN`. The node validates the token with
 `api.allstarlink.org/v1/appauth/validate`. Earlier builds sent no user, called = node, calling = `0`; that worked on node 40894 but is
