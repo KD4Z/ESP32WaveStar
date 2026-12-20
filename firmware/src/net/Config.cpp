@@ -5,6 +5,9 @@
 
 namespace {
 
+// fields() drops entries past this rather than overrun the caller's array (it overflowed at 32 once)
+constexpr int MAX_FIELDS = 64;
+
 enum class T : uint8_t { Str, U8, U16, Bool };
 
 struct Field {
@@ -20,10 +23,10 @@ struct Field {
 void fields(Config &c, Field *f, int &n)
 {
   n = 0;
-  auto S = [&](const char *k, char *p, size_t cap, bool secret = false) { f[n++] = { k, T::Str, p, cap, 0, 0, secret }; };
-  auto B = [&](const char *k, bool *p) { f[n++] = { k, T::Bool, p, 0, 0, 1, false }; };
-  auto U8 = [&](const char *k, uint8_t *p, int lo, int hi) { f[n++] = { k, T::U8, p, 0, lo, hi, false }; };
-  auto U16 = [&](const char *k, uint16_t *p, int lo, int hi) { f[n++] = { k, T::U16, p, 0, lo, hi, false }; };
+  auto S = [&](const char *k, char *p, size_t cap, bool secret = false) { if (n < MAX_FIELDS) f[n++] = { k, T::Str, p, cap, 0, 0, secret }; };
+  auto B = [&](const char *k, bool *p) { if (n < MAX_FIELDS) f[n++] = { k, T::Bool, p, 0, 0, 1, false }; };
+  auto U8 = [&](const char *k, uint8_t *p, int lo, int hi) { if (n < MAX_FIELDS) f[n++] = { k, T::U8, p, 0, lo, hi, false }; };
+  auto U16 = [&](const char *k, uint16_t *p, int lo, int hi) { if (n < MAX_FIELDS) f[n++] = { k, T::U16, p, 0, lo, hi, false }; };
   S("callsign", c.callsign, sizeof(c.callsign));
   S("node", c.node, sizeof(c.node));
   S("nodePassword", c.nodePassword, sizeof(c.nodePassword), true);
@@ -44,6 +47,11 @@ void fields(Config &c, Field *f, int &n)
   B("pttLatch", &c.pttLatch);
   B("keyBeeps", &c.keyBeeps);
   B("pttLock", &c.pttLock);
+  U8("eq1", &c.eq[0], 0, 100);
+  U8("eq2", &c.eq[1], 0, 100);
+  U8("eq3", &c.eq[2], 0, 100);
+  U8("eq4", &c.eq[3], 0, 100);
+  U8("eq5", &c.eq[4], 0, 100);
   U16("txTimeoutS", &c.txTimeoutS, 0, 3600);
   U8("jitterMin", &c.jitterMin, 1, 8);
   U8("jitterMax", &c.jitterMax, 1, 12);
@@ -55,7 +63,6 @@ void fields(Config &c, Field *f, int &n)
   S("adminPass", c.adminPass, sizeof(c.adminPass), true);
 }
 
-constexpr int MAX_FIELDS = 32;
 
 bool validHost(const char *s)
 {

@@ -4,3 +4,4 @@ __pycache__/
 firmware/secrets.h
 test/host/build/
 .vscode/
+firmware/src/app/BuildStamp.h

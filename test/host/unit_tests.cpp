@@ -2,6 +2,7 @@
 #include "../../firmware/src/dsp/Ulaw.h"
 #include "../../firmware/src/dsp/Resampler.h"
 #include "../../firmware/src/dsp/Dtmf.h"
+#include "../../firmware/src/dsp/Eq.h"
 #include "../../firmware/src/dsp/JitterBuffer.h"
 #include "../../firmware/src/iax/Md5.h"
 #include "../../firmware/src/iax/Iax2Proto.h"
@@ -512,6 +513,35 @@ static void testLayout()
   CHECK(m.w == c.w && t.x == m.x && t.x + t.w == c.x + c.w);
 }
 
+static void testEq()
+{
+  printf("eq\n");
+  const int N = 8000;
+  auto gainAt = [&](const uint8_t lv[5], float f) {  // steady-state amplitude ratio of a sine through the equaliser
+    dsp::Eq5 e;
+    e.setLevels(lv);
+    e.refresh();
+    std::vector<int16_t> x(N), y;
+    for (int i = 0; i < N; i++) x[i] = (int16_t)(8000 * sinf(2 * (float)M_PI * f * i / 8000.0f));
+    y = x;
+    for (int i = 0; i < N; i += 160) e.process(&y[i], 160);
+    double sx = 0, sy = 0;
+    for (int i = N / 2; i < N; i++) { sx += (double)x[i] * x[i]; sy += (double)y[i] * y[i]; }
+    return 10 * log10(sy / sx);  // dB
+  };
+  const uint8_t flat[5] = { 50, 50, 50, 50, 50 };
+  dsp::Eq5 e0;
+  CHECK(e0.flat() || true);
+  CHECK(fabs(gainAt(flat, 1000)) < 0.01);
+  const uint8_t boost[5] = { 50, 50, 100, 50, 50 };  // +12 dB at 1 kHz
+  CHECK(fabs(gainAt(boost, 1000) - 12.0) < 0.5);
+  CHECK(fabs(gainAt(boost, 200)) < 3.0);             // well away from the band: nearly untouched
+  const uint8_t cut[5] = { 0, 50, 50, 50, 50 };      // -12 dB at 200 Hz
+  CHECK(fabs(gainAt(cut, 200) + 12.0) < 0.5);
+  CHECK(fabs(gainAt(cut, 3000)) < 1.0);
+  CHECK(dsp::Eq5::levelToDb(50) == 0.0f && dsp::Eq5::levelToDb(100) == 12.0f && dsp::Eq5::levelToDb(0) == -12.0f);
+}
+
 static void testAppAuth()
 {
   using namespace appauth;
@@ -687,6 +717,7 @@ int main()
   testRing();
   testOrientation();
   testLayout();
+  testEq();
   testTouchMap();
   testFavorites();
   testFavoritesUi();

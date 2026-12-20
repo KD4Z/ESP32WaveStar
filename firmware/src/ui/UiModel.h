@@ -10,6 +10,10 @@ enum class Link : uint8_t { Idle, Resolving, Calling, Authenticating, Connected,
 
 enum class Act : uint8_t {
   None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps, Lock, PttLock,
+  Tab,        // a settings tab (arg = index)
+  EqFlat,     // the equaliser's Flat button
+  Eq1, Eq2, Eq3, Eq4, Eq5,  // equaliser bands, value 0..100 (50 = flat); consecutive
+ 
   Restart, WifiSetup,
   Field,     // the digit display: a long press opens the favourites list
   FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
@@ -23,6 +27,7 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
+constexpr int TAB_COUNT = 5;
 constexpr int FAV_MAX = 16;  // = fav::MAX (checked in the app)
 struct FavRow {
   char node[12] = "", label[16] = "", server[24] = "", desc[40] = "", loc[24] = "";
@@ -51,6 +56,9 @@ struct Model {
   uint8_t volume = 60, micGain = 50, brightness = 80;
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
+  uint8_t tab = 0;            // Settings: 0 Levels, 1 Toggles, 2 Network, 3 Audio, 4 About
+  uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser sliders
+  char ssid[33] = "";         // Wi-Fi network we are on
   bool locked = false;        // screen lock: every touch but the lock button is ignored
   bool pttLock = false;       // lock the screen while transmitting in portrait
   int8_t wifiBars = -1;       // -1: not connected, 0..4
@@ -62,7 +70,8 @@ struct Model {
   char ip[20] = "";
   char host[32] = "";
   char apName[33] = "";       // WifiSetup: the network the board opens
-  char version[16] = "";
+  char version[24] = "";      // git describe, with "-dirty" when built from uncommitted changes
+  char built[20] = "";        // compile date and time
   bool favOpen = false;       // the favourites list is showing over the keypad
   uint8_t favCount = 0;
   int16_t favScroll = 0;      // pixels the list is scrolled

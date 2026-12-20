@@ -3,11 +3,18 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_task_wdt.h>
 #include "../hw/TouchMap.h"
 #include "../hw/Battery.h"
 #include "../net/Registration.h"
 #include "../net/AppAuth.h"
 
+#if __has_include("BuildStamp.h")
+#include "BuildStamp.h"
+#endif
+#ifndef FW_BUILD_DATE
+#define FW_BUILD_DATE __DATE__ " " __TIME__
+#endif
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
 #endif
@@ -47,6 +54,7 @@ void App::setup()
   initHardware();
   m_.screen = Screen::Boot;
   snprintf(m_.version, sizeof(m_.version), "%s", FW_VERSION);
+  snprintf(m_.built, sizeof(m_.built), "%s", FW_BUILD_DATE);
   snprintf(m_.status, sizeof(m_.status), "Starting\u2026");
   render(millis());
   display_.setBacklight(cfg_.brightness);
@@ -72,6 +80,11 @@ void App::setup()
   render(millis());
   startWifi(false);
   lastActivity_ = millis();
+  // Watchdog: if the main loop stops running for 30 s (the longest honest stall is a Wi-Fi connect or an HTTPS fetch), reset
+  // the board instead of leaving it hung until someone pulls the battery. Armed only now: start-up has long blocking steps.
+  esp_task_wdt_config_t wdt = { .timeout_ms = 30000, .idle_core_mask = 0, .trigger_panic = true };
+  if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) esp_task_wdt_init(&wdt);
+  esp_task_wdt_add(nullptr);
 }
 
 void App::applyAudioConfig()
@@ -86,6 +99,8 @@ void App::applyAudioConfig()
   m_.pttLatch = cfg_.pttLatch;
   m_.keyBeeps = cfg_.keyBeeps;
   m_.pttLock = cfg_.pttLock;
+  for (int i = 0; i < 5; i++) m_.eq[i] = cfg_.eq[i];
+  audio_.setTxEq(cfg_.eq);
 }
 
 void App::startWifi(bool forcePortal)
@@ -156,6 +171,7 @@ void App::startServices()
   web_.begin(*this);
   ArduinoOTA.setHostname(host.c_str());
   if (cfg_.adminPass[0]) ArduinoOTA.setPassword(cfg_.adminPass);
+  ArduinoOTA.onProgress([](unsigned int, unsigned int) { esp_task_wdt_reset(); });  // an upload blocks handle() for its whole length
   ArduinoOTA.begin();
   servicesUp_ = true;
   snprintf(m_.host, sizeof(m_.host), "%s.local", host.c_str());
@@ -169,6 +185,7 @@ void App::startServices()
 void App::loop()
 {
   uint32_t now = millis();
+  esp_task_wdt_reset();
   buttons_.poll(now);
   handleButtons(now);
   handleTouch(now);
@@ -424,8 +441,13 @@ void App::syncModel(uint32_t now)
   m_.battPct = (int8_t)battery_.percent();
   m_.charging = battery_.charging();
   m_.nowMs = now;
-  if (WiFi.status() == WL_CONNECTED) snprintf(m_.ip, sizeof(m_.ip), "%s", WiFi.localIP().toString().c_str());
-  else m_.ip[0] = 0;
+  if (WiFi.status() == WL_CONNECTED) {
+    snprintf(m_.ip, sizeof(m_.ip), "%s", WiFi.localIP().toString().c_str());
+    if (m_.screen == Screen::Settings && m_.tab == 2) snprintf(m_.ssid, sizeof(m_.ssid), "%s", WiFi.SSID().c_str());
+  } else {
+    m_.ip[0] = 0;
+    m_.ssid[0] = 0;
+  }
   if (toastUntil_ && (int32_t)(now - toastUntil_) >= 0) {
     toastUntil_ = 0;
     m_.toast[0] = 0;
@@ -434,7 +456,7 @@ void App::syncModel(uint32_t now)
 
 void App::render(uint32_t now)
 {
-  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot;
+  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == 4);  // About is animated
   uint32_t interval = active ? 50 : 200;
   if (!dirty_ && now - lastRender_ < interval) return;
   dirty_ = false;
@@ -585,9 +607,12 @@ void App::handleTouch(uint32_t now)
       }
       // a long sideways swipe on the main screen opens the settings, and back
       int dx = tcx_ - tx0_, dy = tcy_ - ty0_;
-      bool sliderOrPtt = down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
+      bool sliderOrPtt = (down_.act >= Act::Eq1 && down_.act <= Act::Eq5) || down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
       if (!m_.locked && !sliderOrPtt && !wasFav && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
-        if (m_.screen == Screen::Main && dx < 0) m_.screen = Screen::Settings;
+        if (m_.screen == Screen::Main && dx < 0) {
+          m_.screen = Screen::Settings;
+          m_.tab = 0;
+        }
         else if (m_.screen == Screen::Settings && dx > 0) onAction({ Act::Back, 0 }, false);
       }
     }
@@ -620,7 +645,7 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::Ptt: pttDown(); break;
     case Act::Mute: toggleMute(); break;
     case Act::Status: showSignalAndBattery(); break;
-    case Act::OpenSettings: m_.screen = Screen::Settings; break;
+    case Act::OpenSettings: m_.screen = Screen::Settings; m_.tab = 0; break;
     case Act::Back:
       if (m_.screen == Screen::WifiSetup) closePortal();
       else {
@@ -649,6 +674,21 @@ void App::onAction(const Hit &h, bool fromDrag)
       cfg_.pttLatch = m_.pttLatch = !m_.pttLatch;
       cfgDirty_ = true;
       break;
+    case Act::Tab: m_.tab = (uint8_t)constrain(h.arg, 0, ui::TAB_COUNT - 1); break;
+    case Act::EqFlat:
+      for (int i = 0; i < 5; i++) cfg_.eq[i] = m_.eq[i] = 50;
+      audio_.setTxEq(cfg_.eq);
+      cfgDirty_ = true;
+      break;
+    case Act::Eq1: case Act::Eq2: case Act::Eq3: case Act::Eq4: case Act::Eq5: {
+      int b = (int)h.act - (int)Act::Eq1;
+      // a little magnetism at the flat mark, so 0 dB is easy to hit
+      int v = abs(h.arg - 50) <= 2 ? 50 : h.arg;
+      cfg_.eq[b] = m_.eq[b] = (uint8_t)v;
+      audio_.setTxEq(cfg_.eq);
+      cfgDirty_ = true;
+      break;
+    }
     case Act::PttLock:
       cfg_.pttLock = m_.pttLock = !m_.pttLock;
       cfgDirty_ = true;
@@ -999,6 +1039,7 @@ String App::statusText()
   kv("psram", String(ESP.getFreePsram()));
   kv("uptime", String(millis() / 1000));
   kv("version", FW_VERSION);
+  kv("built", FW_BUILD_DATE);
   return o;
 }
 

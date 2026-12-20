@@ -1,13 +1,14 @@
 #pragma once
 // The audio path between the codecs (48 kHz stereo I2S) and the IAX2 session (8 kHz mono ulaw, 20 ms frames).
 //
-//   mic  -> ES7210 -> I2S RX 48k -> pick channel, DC block -> decimate 6:1 -> limiter -> ulaw -> txRing  -> IaxSession
+//   mic  -> ES7210 -> I2S RX 48k -> pick channel, DC block -> decimate 6:1 -> gain -> 5-band EQ -> ulaw -> txRing  -> IaxSession
 //   IaxSession -> jitter buffer -> ulaw decode -> volume / mute -> interpolate 1:6 -> I2S TX 48k -> ES8311 -> speaker
 //
 // One task paced by the I2S itself (a read of 960 frames takes 20 ms). While we are keyed the speaker is silent: that is
 // the echo control of this first version (half duplex, like a radio), see docs/ARCHITECTURE.md.
 #include <Arduino.h>
 #include "../dsp/Dtmf.h"
+#include "../dsp/Eq.h"
 #include "../dsp/FrameRing.h"
 #include "../dsp/JitterBuffer.h"
 #include "../dsp/Resampler.h"
@@ -26,6 +27,7 @@ class AudioEngine {
   bool tx() const { return tx_; }
   void setVolume(int pct) { volume_ = constrain(pct, 0, 100); }
   void setMicGain(int pct);        // 0..100 -> ES7210 PGA step
+  void setTxEq(const uint8_t lv[5]) { eq_.setLevels(lv); }  // five bands, 0..100, 50 = flat
   void setMicChannel(int ch) { micChannel_ = ch; }  // 0 = MIC1, 1 = MIC2, 2 = both
   void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked or the screen is awake
   void setLoopback(bool on) { loopback_ = on; }            // bring-up: mic straight to the speaker (can howl)
@@ -51,6 +53,7 @@ class AudioEngine {
   static int levelOf(const int16_t *x, int n);
   void tone(float f1, float f2, int ms, float amp);
 
+  dsp::Eq5 eq_;
   hw::AudioIo *io_ = nullptr;
   hw::Es8311 *dac_ = nullptr;
   hw::Es7210 *adc_ = nullptr;

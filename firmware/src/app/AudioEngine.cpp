@@ -95,6 +95,7 @@ void AudioEngine::run()
       if (txEdge_) {
         txEdge_ = false;
         dec.reset();
+        eq_.reset();
         dcX = dcY = 0;
       }
       const int ch = micChannel_;
@@ -110,6 +111,8 @@ void AudioEngine::run()
         if (micMuted_) memset(mic8, 0, sizeof(mic8));  // a brief mute: the carrier stays up, the audio is silence
         else {
           for (int i = 0; i < FRAME8; i++) mic8[i] = (int16_t)constrain((int)(dec8[i] * micDigital_), -32768, 32767);
+          eq_.refresh();
+          eq_.process(mic8, FRAME8);
         }
         txLevel_ = levelOf(mic8, FRAME8);
         int pk = 0;

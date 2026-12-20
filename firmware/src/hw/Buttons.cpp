@@ -1,6 +1,7 @@
 #include "Buttons.h"
 #include "Pins.h"
 #include <esp_timer.h>
+#include <hal/gpio_ll.h>
 
 namespace hw {
 
@@ -9,10 +10,10 @@ portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 constexpr uint32_t LOCKOUT_MS = 15;  // after an accepted edge, further edges are contact bounce
 constexpr uint32_t SETTLE_MS = 30;   // a level that differs from the accepted one this long after the last edge is real
 
-inline uint32_t nowMs() { return (uint32_t)(esp_timer_get_time() / 1000); }
+static inline __attribute__((always_inline)) uint32_t nowMs() { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 // call with the mux held
-inline void push(Buttons::Isr &b, bool low, uint32_t ms)
+static inline __attribute__((always_inline)) void push(Buttons::Isr &b, bool low, uint32_t ms)
 {
   uint8_t next = (b.head + 1) & 7;
   if (next == b.tail) return;  // full: drop
@@ -25,7 +26,7 @@ inline void push(Buttons::Isr &b, bool low, uint32_t ms)
 void IRAM_ATTR onEdge(void *arg)
 {
   Buttons::Isr &b = *static_cast<Buttons::Isr *>(arg);
-  bool low = gpio_get_level((gpio_num_t)b.gpio) == 0;
+  bool low = gpio_ll_get_level(&GPIO, (gpio_num_t)b.gpio) == 0;  // the inline register read: gpio_get_level() lives in flash
   uint32_t ms = nowMs();
   portENTER_CRITICAL_ISR(&mux);
   if (low != b.low && ms - b.lastMs >= LOCKOUT_MS) push(b, low, ms);

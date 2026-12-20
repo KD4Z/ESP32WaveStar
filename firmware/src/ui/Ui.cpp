@@ -109,21 +109,6 @@ void iconGear(Canvas &c, float cx, float cy, Color col, Color hole)
   c.fillCircle(cx, cy, 3.2f, hole);
 }
 
-void iconSpeaker(Canvas &c, int x, int y, Color col, bool muted, bool waves = true)  // 18 x 16
-{
-  c.fillRoundRect(x, y + 5, 5, 6, 1, col);
-  c.fillTriangle((float)x + 4, (float)y + 5, (float)x + 10, (float)y + 0.5f, (float)x + 10, (float)y + 5, col);
-  c.fillTriangle((float)x + 4, (float)y + 11, (float)x + 10, (float)y + 15.5f, (float)x + 10, (float)y + 11, col);
-  c.fillRect(x + 4, y + 5, 6, 6, col);
-  if (muted) {
-    c.line(x + 12, y + 5, x + 18, y + 11, 1.8f, col);
-    c.line(x + 18, y + 5, x + 12, y + 11, 1.8f, col);
-  } else if (waves) {
-    arc(c, x + 10, y + 8, 4.5f, -0.9f, 0.9f, 1.6f, col);
-    arc(c, x + 10, y + 8, 8.0f, -0.9f, 0.9f, 1.6f, col);
-  }
-}
-
 void iconLock(Canvas &c, int x, int y, Color col, bool locked)  // padlock, 14 x 18
 {
   c.fillRoundRect(x, y + 8, 14, 10, 2, col);
@@ -222,13 +207,31 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-int sTrackX(bool p) { return p ? 20 : 124; }
-int sTrackW(bool p) { return p ? 132 : 192; }
-Rect sSliderRow(bool p, int i) { return p ? Rect{ 8, 100 + i * 58, 156, 56 } : Rect{ 16, 56 + i * 36, 340, 34 }; }
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Toggles", "Network", "Audio", "About" };
+// landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
+Rect sTab(bool p, int i) { return p ? Rect{ 8 + (i % 3) * 52, 92 + (i / 3) * 30, 50, 28 } : Rect{ 8, 52 + i * 23, 96, 20 }; }
+Rect sCard(bool p) { return p ? Rect{ 8, 156, 156, 396 } : Rect{ 112, 52, 520, 112 }; }
+// Levels: landscape: label, track and value share a row; portrait: the track sits under the label
+int sTrackX(bool p) { return p ? 20 : 228; }
+int sTrackW(bool p) { return p ? 132 : 330; }
+Rect sSliderRow(bool p, int i) { return p ? Rect{ 8, 164 + i * 58, 156, 56 } : Rect{ 120, 56 + i * 36, 504, 34 }; }
 int sTrackY(bool p, const Rect &r) { return r.y + (p ? 40 : 17); }
-Rect sMode(bool p) { return p ? Rect{ 8, 288, 156, 66 } : Rect{ 404, 54, 228, 30 }; }
-Rect sBeeps(bool p) { return p ? Rect{ 8, 358, 156, 34 } : Rect{ 404, 84, 228, 26 }; }
-Rect sPttLock(bool p) { return p ? Rect{ 8, 392, 156, 34 } : Rect{ 404, 110, 228, 26 }; }
+// Toggles
+Rect sMode(bool p) { return p ? Rect{ 8, 164, 156, 66 } : Rect{ 120, 56, 504, 34 }; }
+Rect sBeeps(bool p) { return p ? Rect{ 8, 234, 156, 34 } : Rect{ 120, 92, 504, 34 }; }
+Rect sPttLock(bool p) { return p ? Rect{ 8, 272, 156, 34 } : Rect{ 120, 128, 504, 34 }; }
+// Audio: five vertical sliders and a Flat button
+int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
+int eqTop(bool p) { return p ? 206 : 76; }
+int eqH(bool p) { return p ? 280 : 56; }
+Rect eqBand(bool p, int i) { return p ? Rect{ eqCx(p, i) - 15, 172, 31, 340 } : Rect{ eqCx(p, i) - 40, 52, 80, 112 }; }
+Rect sEqFlat(bool p) { return p ? Rect{ 16, 520, 140, 28 } : Rect{ 548, 120, 76, 30 }; }
+int eqValue(bool p, int y)
+{
+  int v = (eqTop(p) + eqH(p) - y) * 100 / eqH(p);
+  return v < 0 ? 0 : (v > 100 ? 100 : v);
+}
+const char *const kEqFreq[5] = { "200", "500", "1k", "2k", "3.2k" };
 
 int sliderValue(int x, int x0, int w)
 {
@@ -644,52 +647,158 @@ void Ui::renderSettings(Canvas &c, const Model &m)
   c.fillRoundRect(wf.x, wf.y, wf.w, wf.h, 12, m.wifiOpening ? TEAL_D : (isPressed(m, Act::WifiSetup) ? EDGE : CARD2));
   c.text(wf.x + wf.w / 2, wf.y + 9, m.wifiOpening ? "Opening\u2026" : "Wi-Fi setup", FONT_BODY, m.wifiOpening ? TEXT : DIM, Align::Center);
 
-  if (P) c.fillRoundRect(8, 92, 156, 188, 14, CARD);
-  else c.fillRoundRect(8, 52, 360, 112, 14, CARD);
-  static const char *names[3] = { "Speaker", "Microphone", "Brightness" };
-  const int vals[3] = { m.volume, m.micGain, m.brightness };
-  const Act acts[3] = { Act::Volume, Act::MicGain, Act::Brightness };
-  for (int i = 0; i < 3; i++) {
-    Rect r = sSliderRow(P, i);
-    c.text(r.x + (P ? 12 : 4), r.y + (P ? 8 : 7), names[i], FONT_BODY, TEXT);
-    slider(c, sTrackX(P), sTrackY(P, r), sTrackW(P), i == 1 ? micBar(vals[i]) : vals[i], i == 2 ? BLUE : TEAL, isPressed(m, acts[i]));
-    char v[8];
-    snprintf(v, sizeof(v), "%d", vals[i]);
-    c.text(r.x + r.w - (P ? 12 : 6), r.y + 8, v, FONT_BODYB, DIM, Align::Right);
+  // tabs
+  for (int i = 0; i < TAB_COUNT; i++) {
+    Rect t = sTab(P, i);
+    bool sel = m.tab == i;
+    c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
+    if (P) c.text(t.x + t.w / 2, t.y + 7, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
+    else c.text(t.x + 12, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM);
   }
+  Rect cd = sCard(P);
+  c.fillRoundRect(cd.x, cd.y, cd.w, cd.h, 14, CARD);
 
-  if (P) c.fillRoundRect(8, 284, 156, 146, 14, CARD);
-  else c.fillRoundRect(376, 52, 256, 112, 14, CARD);
-  Rect md = sMode(P);
-  c.text(md.x + (P ? 12 : 4), md.y + (P ? 8 : 8), "Talk button", FONT_BODY, TEXT);
-  {  // segmented: Hold | Latch
-    int sx = P ? md.x + 22 : md.x + md.w - 112, sy = P ? md.y + 34 : md.y + 3;
-    c.fillRoundRect(sx, sy, 112, 28, 14, EDGE);
-    int on = m.pttLatch ? 1 : 0;
-    c.fillRoundRect(sx + 2 + on * 54, sy + 2, 54, 24, 12, TEAL_D);
-    c.text(sx + 29, sy + 6, "Hold", FONT_SMALL, on ? DIM : TEXT, Align::Center);
-    c.text(sx + 83, sy + 6, "Latch", FONT_SMALL, on ? TEXT : DIM, Align::Center);
+  switch (m.tab) {
+    case 0: {  // Levels
+      static const char *names[3] = { "Speaker", "Microphone", "Brightness" };
+      const int vals[3] = { m.volume, m.micGain, m.brightness };
+      const Act acts[3] = { Act::Volume, Act::MicGain, Act::Brightness };
+      for (int i = 0; i < 3; i++) {
+        Rect r = sSliderRow(P, i);
+        c.text(r.x + (P ? 12 : 4), r.y + (P ? 8 : 7), names[i], FONT_BODY, TEXT);
+        slider(c, sTrackX(P), sTrackY(P, r), sTrackW(P), i == 1 ? micBar(vals[i]) : vals[i], i == 2 ? BLUE : TEAL, isPressed(m, acts[i]));
+        char v[8];
+        snprintf(v, sizeof(v), "%d", vals[i]);
+        c.text(r.x + r.w - (P ? 12 : 6), r.y + 8, v, FONT_BODYB, DIM, Align::Right);
+      }
+      break;
+    }
+    case 1: {  // Toggles
+      Rect md = sMode(P);
+      c.text(md.x + (P ? 12 : 8), md.y + 8, "Talk button", FONT_BODY, TEXT);
+      int sx = P ? md.x + 22 : md.x + md.w - 124, sy = P ? md.y + 34 : md.y + 3;  // segmented: Hold | Latch
+      c.fillRoundRect(sx, sy, 112, 28, 14, EDGE);
+      int on = m.pttLatch ? 1 : 0;
+      c.fillRoundRect(sx + 2 + on * 54, sy + 2, 54, 24, 12, TEAL_D);
+      c.text(sx + 29, sy + 6, "Hold", FONT_SMALL, on ? DIM : TEXT, Align::Center);
+      c.text(sx + 83, sy + 6, "Latch", FONT_SMALL, on ? TEXT : DIM, Align::Center);
+      Rect bp = sBeeps(P);
+      c.text(bp.x + (P ? 12 : 8), bp.y + 8, "Key beeps", FONT_BODY, TEXT);
+      sw(c, bp.x + bp.w - (P ? 56 : 56), bp.y + 5, m.keyBeeps);
+      Rect pl = sPttLock(P);
+      c.text(pl.x + (P ? 12 : 8), pl.y + 8, P ? "Lock on talk" : "Lock screen on hardware talk button", FONT_BODY, TEXT);
+      sw(c, pl.x + pl.w - 56, pl.y + 5, m.pttLock);
+      break;
+    }
+    case 2: {  // Network
+      const char *labels[4] = { "Wi-Fi network", "Host name", "IP address", "Build" };
+      char vals[4][40];
+      snprintf(vals[0], sizeof(vals[0]), "%s", m.ssid[0] ? m.ssid : "not connected");
+      snprintf(vals[1], sizeof(vals[1]), "%s", m.host[0] ? m.host : "espwavestar.local");
+      snprintf(vals[2], sizeof(vals[2]), "%s", m.ip[0] ? m.ip : "-");
+      snprintf(vals[3], sizeof(vals[3]), "v%s", m.version);
+      char built[24];
+      snprintf(built, sizeof(built), "%s", m.built);
+      for (int i = 0; i < 4; i++) {
+        char fit[40];
+        if (P) {
+          c.text(cd.x + 12, cd.y + 12 + i * 50, labels[i], FONT_SMALL, DIM);
+          const Font &vf = Canvas::textWidth(vals[i], FONT_BODY) <= cd.w - 24 ? FONT_BODY : FONT_SMALL;  // a long host name shrinks
+          ellipsize(fit, sizeof(fit), vals[i], vf, cd.w - 24);
+          c.text(cd.x + 12, cd.y + (&vf == &FONT_BODY ? 30 : 32) + i * 50, fit, vf, TEAL);
+          if (i == 3 && built[0]) c.text(cd.x + 12, cd.y + 54 + i * 50, built, FONT_SMALL, DIM);  // the compile date under the version
+        } else {
+          c.text(cd.x + 14, cd.y + 12 + i * 25, labels[i], FONT_SMALL, DIM);
+          ellipsize(fit, sizeof(fit), vals[i], FONT_BODY, cd.w - 160);
+          c.text(cd.x + 140, cd.y + 8 + i * 25, fit, FONT_BODY, TEAL);
+          if (i == 3 && built[0]) c.text(cd.x + 140 + Canvas::textWidth(fit, FONT_BODY) + 12, cd.y + 12 + i * 25, built, FONT_SMALL, DIM);
+        }
+      }
+      break;
+    }
+    case 3: {  // Audio: transmit equaliser
+      if (P) c.text(cd.x + cd.w / 2, cd.y + 8, "TX equalizer", FONT_SMALL, DIM, Align::Center);
+      else {
+        c.text(548, 62, "TX equalizer", FONT_SMALL, TEXT);
+        c.text(548, 82, "+/-12 dB", FONT_SMALL, FAINT);
+      }
+      for (int i = 0; i < 5; i++) {
+        int cx = eqCx(P, i), top = eqTop(P), h = eqH(P);
+        int v = m.eq[i];
+        bool act = isPressed(m, (Act)((int)Act::Eq1 + i));
+        c.fillRoundRect(cx - 3, top, 6, h, 3, EDGE);
+        c.fillRect(cx - 7, top + h / 2, 14, 1, FAINT);  // the flat mark
+        int ky = top + h * (100 - v) / 100, my = top + h / 2;
+        c.fillRoundRect(cx - 3, ky < my ? ky : my, 6, (ky < my ? my - ky : ky - my) + 1, 2, TEAL);
+        c.fillCircle((float)cx, (float)ky, act ? 10.0f : 8.0f, hex(0x000000), 70);
+        c.fillCircle((float)cx, (float)ky, act ? 9.0f : 7.0f, TEXT);
+        char d[8];
+        int db = (int)lroundf((v - 50) * 12.0f / 50.0f);
+        if (db == 0) snprintf(d, sizeof(d), "0");
+        else snprintf(d, sizeof(d), "%+d", db);
+        c.text(cx, top - (P ? 22 : 20), d, FONT_SMALL, v == 50 ? DIM : TEXT, Align::Center);
+        c.text(cx, top + h + (P ? 10 : 9), kEqFreq[i], FONT_SMALL, DIM, Align::Center);
+      }
+      Rect fl = sEqFlat(P);
+      c.fillRoundRect(fl.x, fl.y, fl.w, fl.h, 12, isPressed(m, Act::EqFlat) ? EDGE : CARD2);
+      c.text(fl.x + fl.w / 2, fl.y + 7, "Flat", FONT_BODY, DIM, Align::Center);
+      break;
+    }
+    default: renderAbout(c, m, cd); break;
   }
-  Rect bp = sBeeps(P);
-  c.text(bp.x + (P ? 12 : 4), bp.y + (P ? 8 : 4), "Key beeps", FONT_BODY, TEXT);
-  sw(c, bp.x + bp.w - (P ? 56 : 48), bp.y + (P ? 5 : 1), m.keyBeeps);
-  Rect pl = sPttLock(P);
-  c.text(pl.x + (P ? 12 : 4), pl.y + (P ? 8 : 4), P ? "Lock on talk" : "Lock when talking", FONT_BODY, TEXT);
-  sw(c, pl.x + pl.w - (P ? 56 : 48), pl.y + (P ? 5 : 1), m.pttLock);
+}
 
-  char line[64];
-  snprintf(line, sizeof(line), "%s", m.host[0] ? m.host : "espwavestar.local");
-  char fit[64];
-  ellipsize(fit, sizeof(fit), line, FONT_SMALL, P ? 140 : 232);
-  c.text(P ? 16 : 392, P ? 440 : 139, fit, FONT_SMALL, TEAL);
+// About: a twinkling star, the author and, in Morse, the callsign being keyed
+void Ui::renderAbout(Canvas &c, const Model &m, const Rect &cd)
+{
+  const bool P = m.portrait;
+  float tw = 0.5f + 0.5f * sinf(m.nowMs / 260.0f);
+  float cx = P ? cd.x + cd.w / 2.0f : cd.x + 62.0f, cy = P ? cd.y + 58.0f : cd.y + 56.0f;
+  float a = 20 + 6 * tw, b = 5;
+  c.fillTriangle(cx, cy - a, cx - b, cy - b, cx + b, cy - b, TEAL);
+  c.fillTriangle(cx, cy + a, cx - b, cy + b, cx + b, cy + b, TEAL);
+  c.fillTriangle(cx - a, cy, cx - b, cy - b, cx - b, cy + b, TEAL);
+  c.fillTriangle(cx + a, cy, cx + b, cy - b, cx + b, cy + b, TEAL);
+  c.fillRect((int)(cx - b), (int)(cy - b), (int)(2 * b), (int)(2 * b), TEAL);
+
+  int tx = P ? cd.x + cd.w / 2 : cd.x + 124;
+  Align al = P ? Align::Center : Align::Left;
+  int y = cd.y + (P ? 104 : 4);
+  c.text(tx, y, "ESPWaveStar", FONT_TITLE, TEXT, al);
   if (P) {
-    snprintf(line, sizeof(line), "%s", m.ip);
-    c.text(16, 458, line, FONT_SMALL, TEAL);
-    snprintf(line, sizeof(line), "v%s", m.version);
-    c.text(16, 476, line, FONT_SMALL, TEAL);
+    c.text(tx, y + 40, "A radio with", FONT_BODY, DIM, al);
+    c.text(tx, y + 60, "no radio.", FONT_BODY, DIM, al);
+    c.text(tx, y + 100, "Warren Merkel", FONT_BODYB, TEXT, al);
+    c.text(tx, y + 122, "KD4Z", FONT_TITLE, TEAL, al);
+    c.text(tx, y + 168, "kd4z.com", FONT_BODYB, TEAL, al);
+    c.text(tx, y + 190, "links, docs", FONT_SMALL, FAINT, al);
+    c.text(tx, y + 206, "and updates", FONT_SMALL, FAINT, al);
   } else {
-    snprintf(line, sizeof(line), "%s%sv%s", m.ip, m.ip[0] ? "  \u00b7  " : "", m.version);
-    c.text(392, 150, line, FONT_SMALL, TEAL);
+    c.text(tx, y + 30, "A radio with no radio: ham audio over the internet.", FONT_SMALL, DIM, al);
+    c.text(tx, y + 50, "Warren Merkel, KD4Z", FONT_BODYB, TEXT, al);
+    int w = c.text(tx, y + 70, "kd4z.com", FONT_BODYB, TEAL, al);
+    c.text(tx + w + 10, y + 74, "links, docs and updates", FONT_SMALL, FAINT, al);
+  }
+  // "KD4Z" keyed in Morse; the bright part is the sweep of the key
+  static const char *const code[4] = { "-.-", "-..", "....-", "--.." };
+  const int dot = P ? 4 : 6, dash = P ? 9 : 18, gap = P ? 3 : 4, lgap = P ? 6 : 12, hgt = 5;
+  int total = 0;
+  for (int l = 0; l < 4; l++) {
+    for (const char *e = code[l]; *e; e++) total += (*e == '-' ? dash : dot) + (e[1] ? gap : 0);
+    total += l < 3 ? lgap : 0;
+  }
+  int x0 = P ? cd.x + (cd.w - total) / 2 : cd.x + 124, yy = P ? cd.y + 372 : cd.y + 103;
+  int head = (int)((m.nowMs / 25) % (uint32_t)(total + 60));
+  int x = 0;
+  for (int l = 0; l < 4; l++) {
+    for (const char *e = code[l]; *e; e++) {
+      int w = *e == '-' ? dash : dot;
+      bool on = x < head;
+      bool tip = head >= x && head < x + w;
+      c.fillRoundRect(x0 + x, yy, w, hgt, 2, tip ? TEXT : (on ? TEAL : EDGE));
+      x += w + (e[1] ? gap : 0);
+    }
+    x += l < 3 ? lgap : 0;
   }
 }
 
@@ -702,19 +811,29 @@ Hit Ui::hit(const Model &m, int x, int y)
     if (sBack(P).contains(x, y)) return { Act::Back, 0 };
     if (sRestart(P).contains(x, y)) return { Act::Restart, 0 };
     if (sWifi(P).contains(x, y)) return { Act::WifiSetup, 0 };
-    for (int i = 0; i < 3; i++) {
-      Rect r = sSliderRow(P, i);
-      // landscape: the whole row right of the label; portrait: the band around the track under the label
-      bool inTrack = P ? (y >= sTrackY(P, r) - 14 && y < sTrackY(P, r) + 14) : x >= sTrackX(P) - 14;
-      if (r.contains(x, y) && inTrack) {
-        static const Act acts[3] = { Act::Volume, Act::MicGain, Act::Brightness };
-        int v = sliderValue(x, sTrackX(P), sTrackW(P));
-        return { acts[i], i == 1 ? micFromBar(v) : v };
+    for (int i = 0; i < TAB_COUNT; i++)
+      if (sTab(P, i).contains(x, y)) return { Act::Tab, i };
+    if (!sCard(P).contains(x, y)) return {};
+    if (m.tab == 0) {
+      for (int i = 0; i < 3; i++) {
+        Rect r = sSliderRow(P, i);
+        // landscape: the whole row right of the label; portrait: the band around the track under the label
+        bool inTrack = P ? (y >= sTrackY(P, r) - 14 && y < sTrackY(P, r) + 14) : x >= sTrackX(P) - 14;
+        if (r.contains(x, y) && inTrack) {
+          static const Act acts[3] = { Act::Volume, Act::MicGain, Act::Brightness };
+          int v = sliderValue(x, sTrackX(P), sTrackW(P));
+          return { acts[i], i == 1 ? micFromBar(v) : v };
+        }
       }
+    } else if (m.tab == 1) {
+      if (sMode(P).contains(x, y)) return { Act::PttMode, 0 };
+      if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
+      if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
+    } else if (m.tab == 3) {
+      if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };
+      for (int i = 0; i < 5; i++)
+        if (eqBand(P, i).contains(x, y)) return { (Act)((int)Act::Eq1 + i), eqValue(P, y) };
     }
-    if (sMode(P).contains(x, y)) return { Act::PttMode, 0 };
-    if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
-    if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
     return {};
   }
   if (m.screen == Screen::WifiSetup) return { Act::Back, 0 };  // tap anywhere to leave
@@ -751,9 +870,9 @@ Hit Ui::hit(const Model &m, int x, int y)
 
 Hit Ui::drag(const Model &m, const Hit &start, int x, int y)
 {
-  (void)y;
   const bool P = m.portrait;
   if (m.screen == Screen::Settings) {
+    if (start.act >= Act::Eq1 && start.act <= Act::Eq5) return { start.act, eqValue(P, y) };
     if (start.act == Act::Volume || start.act == Act::MicGain || start.act == Act::Brightness)
       return { start.act, start.act == Act::MicGain ? micFromBar(sliderValue(x, sTrackX(P), sTrackW(P)))
                                                     : sliderValue(x, sTrackX(P), sTrackW(P)) };

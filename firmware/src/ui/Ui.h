@@ -60,6 +60,7 @@ class Ui {
   static void renderWifiSetup(gfx::Canvas &c, const Model &m);
   static void renderMain(gfx::Canvas &c, const Model &m);
   static void renderSettings(gfx::Canvas &c, const Model &m);
+  static void renderAbout(gfx::Canvas &c, const Model &m, const Rect &card);
   static void renderTouchTest(gfx::Canvas &c, const Model &m);
   static void renderFavorites(gfx::Canvas &c, const Model &m);
 };

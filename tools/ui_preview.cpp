@@ -32,7 +32,8 @@ int main(int argc, char **argv)
   base.screen = Screen::Main;
   base.wifiBars = 3;
   base.battPct = 72;
-  snprintf(base.version, sizeof(base.version), "0.1.0");
+  snprintf(base.version, sizeof(base.version), "38a90af-dirty");
+  snprintf(base.built, sizeof(base.built), "2026-12-20 14:05");
   snprintf(base.ip, sizeof(base.ip), "192.168.1.50");
   snprintf(base.host, sizeof(base.host), "espwavestar-1a2b.local");
   base.nowMs = 1000;
@@ -72,6 +73,16 @@ int main(int argc, char **argv)
   shot("main_pressed_toast", m);
   m = base; m.screen = Screen::Settings; m.pressed = { Act::MicGain, 40 }; m.micGain = 40; m.pttLatch = true;
   shot("settings", m);
+  for (int pt = 0; pt < 2; pt++) {
+    for (int tab = 1; tab < 5; tab++) {
+      m = base; m.portrait = pt; m.screen = Screen::Settings; m.tab = tab; m.pttLatch = true; m.pttLock = true;
+      snprintf(m.ssid, sizeof(m.ssid), "HomeNet-5G");
+      m.eq[0] = 40; m.eq[1] = 50; m.eq[2] = 62; m.eq[3] = 80; m.eq[4] = 30; m.nowMs = 2300;
+      char nm[40];
+      snprintf(nm, sizeof(nm), "%ssettings_tab%d", pt ? "p_" : "", tab);
+      shot(nm, m);
+    }
+  }
   m = base; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
   shot("wifi_setup", m);
   m = base; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");

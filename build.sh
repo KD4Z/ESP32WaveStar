@@ -13,7 +13,12 @@ TARGET="${1:-}"
 SKETCH="firmware"
 BUILD="build"
 FQBN="esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,CDCOnBoot=cdc"
-VERSION="${WAVESTAR_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
+VERSION="${WAVESTAR_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+# the compile date goes in a generated header (not a -D flag, which would rebuild every file each time); rewritten only when it changes
+STAMP="firmware/src/app/BuildStamp.h"
+NEWSTAMP="#define FW_BUILD_DATE \"$(date '+%Y-%m-%d %H:%M')\""
+[[ "$(cat "$STAMP" 2>/dev/null)" == "$NEWSTAMP" ]] || echo "$NEWSTAMP" > "$STAMP"
+python3 tools/check_config_fields.py
 WIFIMANAGER_VERSION="2.0.17"
 
 command -v arduino-cli >/dev/null || { echo "arduino-cli not found: https://arduino.github.io/arduino-cli/"; exit 1; }
