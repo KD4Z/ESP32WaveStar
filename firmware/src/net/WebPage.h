@@ -105,34 +105,63 @@ if(!e.label)e.label=t(j.callsign);if(!e.server)e.server=t(sv.Server_Name);if(!e.
 favRender();favMsg('Looked up '+n+(bad?', '+bad+' not found':'')+'. Save to keep them.',bad===0)}
 // Link map: this device -> the node we called (hub) -> every node the hub reports as linked. Entries are mode letter + node:
 // T transceive, R receive only (monitor), C connecting.
-// Callsign lookups. The listing site answers a burst with HTTP 429, so ask one node at a time, back off when told to, and keep
+// Callsign lookups for the map go through the device. The listing site answers a burst with HTTP 429, so ask one node at a time, back off when told to, and keep
 // answers (also "unknown node") in localStorage so a reload does not ask again.
 let NI={};try{NI=JSON.parse(localStorage.getItem('wsNI')||'{}')}catch(x){}
 const NQ=[];let nbusy=false,nwait=0;
-function nodeName(n){if(NI[n]!==undefined||NQ.includes(n))return;NQ.push(n);nrun()}
+// NL[n] = {l:[node numbers n is linked to], t:time}: each node's own link list from the listing, so the map can walk past the hub.
+// It is refreshed after 5 minutes; callsign-only lookups (force off) skip nodes whose callsign is known.
+const NL={},TTL=300000;let LERR=0;   // LERR: when the device last failed to get an answer from the listing (0 = fine)
+function nodeName(n,force){if((!force&&NI[n]!==undefined)||NQ.includes(n))return;NQ.push(n);nrun()}
+function linkFresh(n,d){return NL[n]&&Date.now()-NL[n].t<(d>1?3*TTL:TTL)}   // deeper nodes are asked less often
 async function nrun(){if(nbusy)return;nbusy=true;
+// The device asks the listing for us (GET /api/stats?node=N): 202 = under way, ask again; 429 = slow down; the answer is small JSON
 while(NQ.length){const n=NQ[0];if(Date.now()<nwait){await new Promise(r=>setTimeout(r,nwait-Date.now()));continue}
-try{const r=await fetch('https://stats.allstarlink.org/api/stats/'+n);
-if(r.status===429){nwait=Date.now()+8000;continue}
-NQ.shift();if(r.ok){const j=(await r.json()).node||{};NI[n]=String(j.callsign||'').trim()}else if(r.status===404)NI[n]='';
+try{const r=await fetch('/api/stats?node='+n,{cache:'no-store'});
+if(r.status===202){await new Promise(r=>setTimeout(r,1000));continue}
+if(r.status===429){LERR=Date.now();nwait=Date.now()+Math.max(2,+r.headers.get('Retry-After')||8)*1000;continue}
+NQ.shift();
+if(r.ok){LERR=0;const j=await r.json();NI[n]=String(j.callsign||'').trim();
+NL[n]={l:(j.links||[]).filter(x=>/^\d+$/.test(x)),t:Date.now()};
+for(const m in j.names||{})if(NI[m]===undefined)NI[m]=String(j.names[m]).trim()}
+else if(r.status===404){NI[n]='';NL[n]={l:[],t:Date.now()}}
+else{LERR=Date.now();nwait=Date.now()+3000}   // device could not get an answer: this node is asked again on the next map draw
 try{localStorage.setItem('wsNI',JSON.stringify(NI))}catch(x){}}
-catch(x){NQ.shift();nwait=Date.now()+3000}   // network error: skip this node for now, it is asked again on the next map draw
-await new Promise(r=>setTimeout(r,600))}
+catch(x){NQ.shift();LERR=Date.now();nwait=Date.now()+3000}
+await new Promise(r=>setTimeout(r,100))}
 nbusy=false}
 const DOTS=[];
 function drawMap(s){const svg=$('map'),note=$('mapnote');
 if(s.link!=='Connected'){drawMap.last='';svg.style.display='none';note.textContent='Connect to a node to see the nodes linked to it.';return}
 const L=(s.links||'').split(',').filter(x=>/^[A-Za-z]\d+$/.test(x.trim())).map(x=>({m:x.trim()[0].toUpperCase(),n:x.trim().slice(1)}));
 const seen=new Set(),ls=L.filter(e=>e.n!==s.node&&!seen.has(e.n)&&seen.add(e.n));
-note.textContent=ls.length?ls.length+' node'+(ls.length>1?'s':'')+' linked to '+s.node+'. Solid teal: transceive (audio both ways). Solid amber: receive only (monitor). Dotted grey: still connecting.':'No link list received from '+s.node+' yet (it is sent every few seconds, and only by nodes that have other links).';
-ls.forEach(e=>nodeName(e.n));nodeName(s.node);
-const sig=s.node+'|'+ls.map(e=>e.m+e.n+(NI[e.n]||'')).join()+(NI[s.node]||'');if(sig===drawMap.last)return;drawMap.last=sig;   // redrawing would drop a hover tooltip
-const cx=450,cy=280,col={T:'#2dd4bf',R:'#f59e0b',C:'#8896a8'},N=ls.length,two=N>24,sm=N>16;let h='',d='';DOTS.length=0;
+nodeName(s.node);ls.forEach(e=>nodeName(e.n));
+// Walk past the hub, breadth first, up to MAXD levels: each node's own link list (from the listing) gives the next ring. Each node
+// is drawn once, under the first node found to list it; any other listing of it is a faint extra line. MAXN caps the whole map.
+const MAXN=150,MAXD=3,known=new Set([s.node,...ls.map(e=>e.n)]),kid={},par={},dep={},extra=[],ek=new Set(),Q=ls.map(e=>e.n),mode={};
+let tot=ls.length,nsub=0,pend=0,D=1;ls.forEach(e=>{dep[e.n]=1;par[e.n]=s.node;mode[e.n]=e.m});
+for(let qi=0;qi<Q.length;qi++){const n=Q[qi],dn=dep[n],a=kid[n]=[];
+if(dn<MAXD&&!linkFresh(n,dn)){pend++;nodeName(n,true)}
+if(!NL[n])continue;
+for(const m of NL[n].l){if(m===s.node||m===n||m===par[n])continue;
+if(known.has(m)){const k=n<m?n+'-'+m:m+'-'+n;if(!ek.has(k)){ek.add(k);extra.push([n,m])}continue}
+if(tot>=MAXN||dn>=MAXD)continue;known.add(m);par[m]=n;dep[m]=dn+1;a.push(m);Q.push(m);tot++;nsub++;D=Math.max(D,dn+1)}}
+note.textContent=ls.length?ls.length+' node'+(ls.length>1?'s':'')+' linked to '+s.node+(nsub?', and '+nsub+' more further out ('+D+' level'+(D>1?'s':'')+')':'')+'. Inner ring: solid teal transceive, solid amber receive only, dotted grey still connecting. Outer rings (grey): from the AllStarLink listing, which nodes report every few minutes'+(pend?(LERR&&Date.now()-LERR<120000?' (the listing cannot be reached from the device just now, so only the nodes linked to '+s.node+' are shown; retrying)':' ('+pend+' still loading)'):'')+(tot>=MAXN?'; showing the first '+MAXN:'')+'.':'No link list received from '+s.node+' yet (it is sent every few seconds, and only by nodes that have other links).';
+const sig=s.node+'|'+Q.map(n=>n+(mode[n]||'')+(NI[n]||'')+(par[n])).join()+extra.join();if(sig===drawMap.last)return;drawMap.last=sig;   // redrawing would drop a hover tooltip
+const cx=450,cy=280,col={T:'#2dd4bf',R:'#f59e0b',C:'#8896a8'},N=ls.length,two=!nsub&&N>24,sm=N>16||nsub>0;let h='',d='';DOTS.length=0;
 // The callsign (node number until it is known) is printed outward along the line from the hub; every node, inner ring included
-const lab=(x,y,cx,cy,n)=>{const a=Math.atan2(y-cy,x-cx),L=Math.cos(a)<0,deg=a*180/Math.PI+(L?180:0),t=esc(NI[n]||n);return `<text transform="translate(${x},${y}) rotate(${deg}) translate(${L?-13:13},0)" text-anchor="${L?'end':'start'}" dominant-baseline="central" fill="#ffffff" font-size="${sm?10:12}">${t}</text>`};
-ls.forEach((e,i)=>{const a=2*Math.PI*i/N-Math.PI/2,k=two&&i%2?0.62:1,x=cx+Math.cos(a)*330*k,y=cy+Math.sin(a)*190*k,c=col[e.m]||col.C,tip=e.n+(NI[e.n]?'  '+NI[e.n]:'')+'  ('+({T:'transceive',R:'receive only',C:'connecting'}[e.m]||e.m)+')';
-h+=`<line pointer-events="none" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${sm?1.5:2}" ${e.m==='C'?'stroke-dasharray="5 4"':''} opacity=".7"/>`;
-DOTS.push([x,y,tip]);d+=`<g><circle cx="${x}" cy="${y}" r="${sm?6:9}" fill="#0a0e13" stroke="${c}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+lab(x,y,cx,cy,e.n)+'</g>'});h+=d;   // dots after all the lines, so no line sits over a dot and blocks its hover
+const lab=(x,y,cx,cy,n,fs)=>{const a=Math.atan2(y-cy,x-cx),L=Math.cos(a)<0,deg=a*180/Math.PI+(L?180:0),t=esc(NI[n]||n);return `<text transform="translate(${x},${y}) rotate(${deg}) translate(${L?-13:13},0)" text-anchor="${L?'end':'start'}" dominant-baseline="central" fill="#ffffff" font-size="${fs}">${t}</text>`};
+// Each inner node gets a wedge as wide as the number of nodes beyond it (at least 1); its own nodes share that wedge on the next ring
+const wt={},W=n=>wt[n]=Math.max(1,(kid[n]||[]).reduce((a,m)=>a+W(m),0)),TW=ls.reduce((a,e)=>a+W(e.n),0),pos={};
+const RX=nsub?385:330,RY=nsub?225:190,fs2=tot>70?0:9;
+const place=(n,a0,a1,k)=>{const a=(a0+a1)/2,r=nsub?dep[n]/D:1;pos[n]=[cx+Math.cos(a)*RX*r*k,cy+Math.sin(a)*RY*r*k];let b=a0;for(const m of kid[n]||[]){const sp=(a1-a0)*wt[m]/wt[n];place(m,b,b+sp,1);b+=sp}};
+let q0=-Math.PI/2;ls.forEach((e,i)=>{const sp=2*Math.PI*wt[e.n]/TW;place(e.n,q0,q0+sp,two&&i%2?0.62:1);q0+=sp});
+const dot=(n,r,fs)=>{const [x,y]=pos[n],m=mode[n],c=col[m]||'#64748b',tip=n+(NI[n]?'  '+NI[n]:'')+'  ('+({T:'transceive',R:'receive only',C:'connecting'}[m]||'via '+par[n])+')';
+DOTS.push([x,y,tip]);return `<g><circle cx="${x}" cy="${y}" r="${r}" fill="#0a0e13" stroke="${c}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+(fs?lab(x,y,cx,cy,n,fs):'')+'</g>'};
+const line=(x1,y1,x2,y2,c,w,dash,op)=>`<line pointer-events="none" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${dash?'stroke-dasharray="'+dash+'"':''} opacity="${op}"/>`;
+extra.forEach(([p,q])=>{if(pos[p]&&pos[q])h+=line(pos[p][0],pos[p][1],pos[q][0],pos[q][1],'#64748b',1,'2 4',.6)});
+Q.forEach(n=>{const [x,y]=pos[n],pp=dep[n]>1?pos[par[n]]:[cx,cy];h+=dep[n]>1?line(pp[0],pp[1],x,y,'#64748b',1,'',.55):line(pp[0],pp[1],x,y,col[mode[n]]||col.C,sm?1.5:2,mode[n]==='C'?'5 4':'',.7)});
+Q.forEach(n=>{d+=dep[n]>1?dot(n,4,fs2):dot(n,sm?6:9,sm?10:12)});h+=d;   // dots after all the lines, so no line sits over a dot and blocks its hover
 h+=`<circle cx="${cx}" cy="${cy}" r="22" fill="#0e3b26" stroke="#22c55e" stroke-width="3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#e8eef4" font-size="11" font-weight="700">${esc(s.node)}</text>`;
 if(NI[s.node])h+=`<text x="${cx}" y="${cy+38}" text-anchor="middle" fill="#ffffff" font-size="11">${esc(NI[s.node])}</text>`;
 h+=`<rect x="12" y="12" width="104" height="30" rx="8" fill="#1c2632" stroke="#2dd4bf"/><text x="64" y="32" text-anchor="middle" fill="#e8eef4" font-size="12">This device</text><line x1="116" y1="27" x2="${cx-20}" y2="${cy-8}" stroke="#22c55e" stroke-width="2"/>`;

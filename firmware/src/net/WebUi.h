@@ -5,6 +5,7 @@
 //   POST /api/cmd         name=..&arg=..      GET  /api/log      text
 //   GET  /api/favorites   POST /api/favorites   the favourites list, one "node<TAB>callsign<TAB>keep<TAB>server<TAB>description<TAB>location"
 //                         line per node (a POST replaces the whole list; an empty body empties it)
+//   GET  /api/stats?node=N  that node's links and callsigns from the AllStarLink listing (202 pending: ask again; 429: wait Retry-After)
 //   GET  /api/screen      raw RGB565 640x172 (tools/ppm2png.py --raw565)
 // Protected by HTTP basic auth ("admin" + the web password) when a password is set. Plain HTTP: keep it on the LAN.
 #include <Arduino.h>

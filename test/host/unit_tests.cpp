@@ -9,10 +9,12 @@
 #include "../../firmware/src/net/Dns.h"
 #include "../../firmware/src/net/AppAuthProto.h"
 #include "../../firmware/src/net/Favorites.h"
+#include "../../firmware/src/net/StatsScan.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
 #include "../../firmware/src/hw/TouchMap.h"
 #include "../../firmware/src/ui/Ui.h"
+#include <algorithm>
 #include <thread>
 #include <stdio.h>
 #include <stdlib.h>
@@ -704,6 +706,56 @@ static void testFavoritesUi()
   CHECK(Ui::hit(p, pk.x + 5, pk.y + 5).act == Act::Key);
 }
 
+// The node listing reply (a real one, trimmed of nothing) read in chunks of any size gives the same links and callsigns.
+static void testStatsScan()
+{
+  FILE *f = fopen("test/host/fixtures/stats_29332.json", "rb");
+  CHECK(f != nullptr);
+  if (!f) return;
+  std::string body;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
+  fclose(f);
+  std::string first;
+  for (size_t chunk : {(size_t)1, (size_t)7, (size_t)64, (size_t)5000}) {
+    static stats::Result r;
+    r = stats::Result();
+    stats::Scanner sc(r);
+    for (size_t i = 0; i < body.size(); i += chunk) sc.feed(body.data() + i, std::min(chunk, body.size() - i));
+    sc.finish();
+    CHECK(r.sawStats);
+    CHECK(!strcmp(r.callsign, "WL7LP"));
+    CHECK(r.nLinks == 18);
+    CHECK(r.links[0] == 129321 && r.links[4] == 27133);
+    CHECK(r.nNames == 13);  // the 5 entries that are only {"name": ...} have no callsign to keep
+    bool found = false;
+    for (int i = 0; i < r.nNames; i++)
+      if (r.names[i].node == 27133 && !strcmp(r.names[i].call, "N5ZUA")) found = true;
+    CHECK(found);
+    std::string j = stats::toJson("29332", r);
+    if (first.empty()) first = j;
+    CHECK(j == first);
+  }
+  CHECK(first.find("\"links\":[\"129321\"") != std::string::npos);
+  // a node that never reports has "stats":null: no links, but its own callsign is still there
+  static stats::Result r2;
+  r2 = stats::Result();
+  stats::Scanner s2(r2);
+  const char *nul = "{\"stats\":null,\"node\":{\"Node_ID\":8483,\"name\":40894,\"callsign\":\"M0HOY\",\"server\":{\"callsign\":\"X\"}}}";
+  s2.feed(nul, strlen(nul));
+  s2.finish();
+  CHECK(!r2.sawStats && r2.nLinks == 0 && !strcmp(r2.callsign, "M0HOY"));
+  // numbers that are not nodes, mode letters in front, and absurd lengths
+  static stats::Result r3;
+  r3 = stats::Result();
+  stats::Scanner s3(r3);
+  const char *odd = "{\"stats\":{\"data\":{\"links\":[\"T1234\",\"R55\",\"x\",123456789012,\"7\"],\"keyed\":false}}}";
+  s3.feed(odd, strlen(odd));
+  s3.finish();
+  CHECK(r3.nLinks == 3 && r3.links[0] == 1234 && r3.links[1] == 55 && r3.links[2] == 7);
+}
+
 int main()
 {
   testUlaw();
@@ -714,6 +766,7 @@ int main()
   testProto();
   testDns();
   testAppAuth();
+  testStatsScan();
   testRing();
   testOrientation();
   testLayout();

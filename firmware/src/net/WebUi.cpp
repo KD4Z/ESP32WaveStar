@@ -1,5 +1,7 @@
 #include "WebUi.h"
 #include "WebPage.h"
+#include "StatsProxy.h"
+#include "Favorites.h"
 
 namespace web {
 
@@ -65,6 +67,17 @@ void WebUi::begin(Api &api)
       String reply = "ok";
       if (api_->command(server_.arg("name"), server_.arg("arg"), reply)) server_.send(200, "text/plain", reply);
       else server_.send(400, "text/plain", reply);
+    });
+    server_.on("/api/stats", HTTP_GET, [this]() {  // the node listing's answer for the link map, fetched by this device
+      if (!authorized()) return;
+      String node = server_.arg("node"), json;
+      if (!fav::validNode(node.c_str())) return server_.send(400, "text/plain", "bad node number");
+      int retry = 0;
+      int code = statsproxy::get(node.c_str(), json, retry);
+      server_.sendHeader("Cache-Control", "no-store");
+      if (retry) server_.sendHeader("Retry-After", String(retry));
+      if (code == 200 || code == 404) server_.send(code, "application/json", json);
+      else server_.send(code, "text/plain", code == 202 ? "pending" : code == 429 ? "slow down" : "unavailable");
     });
     server_.on("/api/screen", HTTP_GET, [this]() {
       if (!authorized()) return;
