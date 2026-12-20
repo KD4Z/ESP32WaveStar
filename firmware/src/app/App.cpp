@@ -85,6 +85,7 @@ void App::applyAudioConfig()
   m_.brightness = cfg_.brightness;
   m_.pttLatch = cfg_.pttLatch;
   m_.keyBeeps = cfg_.keyBeeps;
+  m_.pttLock = cfg_.pttLock;
 }
 
 void App::startWifi(bool forcePortal)
@@ -114,6 +115,9 @@ void App::startWifi(bool forcePortal)
   }
   if (wm_->autoConnect(ap)) {
     startServices();
+    snprintf(m_.status, sizeof(m_.status), "Ready to communicate!");  // show it on the splash for a moment, then the main screen
+    render(millis());
+    delay(1500);
     m_.screen = Screen::Main;
   } else {
     portal_ = true;  // autoConnect left the portal running
@@ -278,7 +282,12 @@ void App::updateOrientation(uint32_t now)
 void App::setOrientation(ui::Orient o)
 {
   orient_.force(o);
+  const bool wasPortrait = m_.portrait;
   m_.portrait = ui::isPortrait(o);
+  if (m_.locked && !lockKeep_ && wasPortrait && !m_.portrait) {  // laid down flat again: the lock has done its job
+    autoLocked_ = false;
+    setLocked(false);
+  }
   m_.pressed = {};
   down_ = {};
   if (touching_) swallow_ = true;  // a finger already down must not act on the new layout
@@ -577,7 +586,7 @@ void App::handleTouch(uint32_t now)
       // a long sideways swipe on the main screen opens the settings, and back
       int dx = tcx_ - tx0_, dy = tcy_ - ty0_;
       bool sliderOrPtt = down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
-      if (!sliderOrPtt && !wasFav && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
+      if (!m_.locked && !sliderOrPtt && !wasFav && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
         if (m_.screen == Screen::Main && dx < 0) m_.screen = Screen::Settings;
         else if (m_.screen == Screen::Settings && dx > 0) onAction({ Act::Back, 0 }, false);
       }
@@ -639,6 +648,15 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::PttMode:
       cfg_.pttLatch = m_.pttLatch = !m_.pttLatch;
       cfgDirty_ = true;
+      break;
+    case Act::PttLock:
+      cfg_.pttLock = m_.pttLock = !m_.pttLock;
+      cfgDirty_ = true;
+      break;
+    case Act::Lock:
+      setLocked(!m_.locked);
+      autoLocked_ = false;
+      lockKeep_ = m_.locked && !m_.portrait;  // locked by hand while flat: the user wants it locked until they say otherwise
       break;
     case Act::KeyBeeps:
       cfg_.keyBeeps = m_.keyBeeps = !m_.keyBeeps;
@@ -738,11 +756,26 @@ void App::toggleMute()
   dirty_ = true;
 }
 
+void App::setLocked(bool on)
+{
+  if (on) {
+    if (m_.favOpen) closeFavorites();
+    if (m_.screen == Screen::Settings) m_.screen = Screen::Main;
+  }
+  m_.locked = on;
+  if (!on) lockKeep_ = false;
+  dirty_ = true;
+}
+
 void App::startTx()
 {
   if (tx_) return;
   tx_ = true;
   txStartMs_ = millis();
+  if (cfg_.pttLock && pttFromButton_ && m_.portrait && !m_.locked) {  // talking with the hardware button while held upright: no stray taps
+    setLocked(true);
+    autoLocked_ = true;
+  }
   session_.key(true);
   audio_.setTx(true);
 }
@@ -751,6 +784,10 @@ void App::stopTx()
 {
   if (!tx_) return;
   tx_ = false;
+  if (autoLocked_) {
+    autoLocked_ = false;
+    setLocked(false);
+  }
   audio_.setTx(false);
   session_.key(false);
 }

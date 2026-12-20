@@ -16,8 +16,8 @@ struct MainLayout {
   static Rect status(bool p) { return p ? Rect{ 8, 8, 156, 134 } : Rect{ 8, 8, 140, 156 }; }
   static Rect statusIcons(bool p) { return { 10, 6, 78, 40 }; }  // Wi-Fi bars and battery, top left of the status card
   static Rect gear(bool p) { return p ? Rect{ 122, 6, 40, 40 } : Rect{ 108, 6, 40, 40 }; }
-  // landscape: inside the status card; portrait: a card of its own under the keypad
-  static Rect volume(bool p) { return p ? Rect{ 14, 532, 144, 28 } : Rect{ 14, 132, 128, 28 }; }
+  // screen lock button. landscape: inside the status card; portrait: a card of its own under the keypad
+  static Rect lock(bool p) { return p ? Rect{ 14, 532, 144, 28 } : Rect{ 14, 132, 128, 28 }; }
   static Rect field(bool p) { return p ? Rect{ 8, 150, 156, 38 } : Rect{ 156, 8, 333, 38 }; }
   static Rect backspace(bool p) { return p ? Rect{ 118, 152, 42, 34 } : Rect{ 445, 10, 42, 34 }; }
   static constexpr int KEY_COUNT = 16;

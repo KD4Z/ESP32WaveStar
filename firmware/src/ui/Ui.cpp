@@ -124,7 +124,20 @@ void iconSpeaker(Canvas &c, int x, int y, Color col, bool muted, bool waves = tr
   }
 }
 
-void iconMic(Canvas &c, int cx, int y, Color col)  // ~14 x 22, centred on cx
+void iconLock(Canvas &c, int x, int y, Color col, bool locked)  // padlock, 14 x 18
+{
+  c.fillRoundRect(x, y + 8, 14, 10, 2, col);
+  if (locked) {
+    arc(c, x + 7.0f, y + 6.0f, 4.5f, (float)M_PI, 2.0f * (float)M_PI, 1.8f, col);
+    c.line(x + 2.5f, y + 6, x + 2.5f, y + 9, 1.8f, col);
+    c.line(x + 11.5f, y + 6, x + 11.5f, y + 9, 1.8f, col);
+  } else {  // shackle swung open on the right
+    arc(c, x + 7.0f, y + 4.0f, 4.5f, (float)M_PI, 2.0f * (float)M_PI, 1.8f, col);
+    c.line(x + 2.5f, y + 4, x + 2.5f, y + 9, 1.8f, col);
+  }
+}
+
+void iconMic(Canvas &c, int cx, int y, Color col)  // ~14 x 22, centred on cx  // ~14 x 22, centred on cx
 {
   c.fillRoundRect(cx - 4, y, 8, 13, 4, col);
   arc(c, (float)cx, y + 9.0f, 7.0f, 0.0f, (float)M_PI, 1.8f, col);
@@ -213,8 +226,9 @@ int sTrackX(bool p) { return p ? 20 : 124; }
 int sTrackW(bool p) { return p ? 132 : 192; }
 Rect sSliderRow(bool p, int i) { return p ? Rect{ 8, 100 + i * 58, 156, 56 } : Rect{ 16, 56 + i * 36, 340, 34 }; }
 int sTrackY(bool p, const Rect &r) { return r.y + (p ? 40 : 17); }
-Rect sMode(bool p) { return p ? Rect{ 8, 288, 156, 66 } : Rect{ 404, 56, 228, 34 }; }
-Rect sBeeps(bool p) { return p ? Rect{ 8, 362, 156, 34 } : Rect{ 404, 92, 228, 34 }; }
+Rect sMode(bool p) { return p ? Rect{ 8, 288, 156, 66 } : Rect{ 404, 54, 228, 30 }; }
+Rect sBeeps(bool p) { return p ? Rect{ 8, 358, 156, 34 } : Rect{ 404, 84, 228, 26 }; }
+Rect sPttLock(bool p) { return p ? Rect{ 8, 392, 156, 34 } : Rect{ 404, 110, 228, 26 }; }
 
 int sliderValue(int x, int x0, int w)
 {
@@ -372,21 +386,22 @@ void Ui::renderMain(Canvas &c, const Model &m)
   if (gearDown) c.fillRoundRect(g.x, g.y, g.w, g.h, 10, TEAL_D);
   iconGear(c, g.x + g.w / 2.0f, g.y + g.h / 2.0f, gearDown ? TEXT : DIM, gearDown ? TEAL_D : CARD);
 
+  const int dy = P ? 0 : 6;  // landscape: clear of the lock button under the card
   Color lc = linkColor(m.link);
   bool pulse = busy && ((m.nowMs / 400) & 1);
-  c.fillCircle(s.x + 17.0f, s.y + 56.0f, 5.5f, lc, pulse ? 110 : 255);
-  c.text(s.x + 30, s.y + 47, linkText(m.link), FONT_BODYB, lc == DIM ? TEXT : lc);
+  c.fillCircle(s.x + 17.0f, s.y + 56.0f - dy, 5.5f, lc, pulse ? 110 : 255);
+  c.text(s.x + 30, s.y + 47 - dy, linkText(m.link), FONT_BODYB, lc == DIM ? TEXT : lc);
 
   char buf[64];
   if (connected || busy || m.link == Link::Failed) snprintf(buf, sizeof(buf), "Node %s", m.node);
   else if (m.lastNode[0]) snprintf(buf, sizeof(buf), "Last: %s", m.lastNode);
   else snprintf(buf, sizeof(buf), "No node yet");
   const Font &nf = Canvas::textWidth(buf, FONT_TITLE) <= 120 ? FONT_TITLE : FONT_BODYB;
-  c.text(s.x + 12, s.y + 70, buf, nf, (connected || busy) ? TEXT : DIM);
+  c.text(s.x + 12, s.y + 70 - dy, buf, nf, (connected || busy) ? TEXT : DIM);
 
   if (connected && m.tx) {
     // transmit VU meter: bigger, with peak hold and a verdict on the level
-    const int segs = 20, x0 = s.x + 10, y0 = s.y + 97, sw = 4, gap = 2;
+    const int segs = 20, x0 = s.x + 10, y0 = s.y + 97 - dy, sw = 4, gap = 2;
     int lit = (m.level * segs + 50) / 100;
     int pk = (m.peak * segs) / 100; if (pk > segs - 1) pk = segs - 1;
     for (int i = 0; i < segs; i++) {
@@ -396,20 +411,20 @@ void Ui::renderMain(Canvas &c, const Model &m)
     }
     const char *msg = m.muted ? "Mic muted" : (m.clip ? "Too loud" : (m.peak < 35 ? "Speak up" : "Good level"));
     Color mc = m.muted ? AMBER : (m.clip ? RED : (m.peak < 35 ? AMBER : GREEN));
-    c.text(s.x + 12, s.y + 115, msg, FONT_SMALL, mc);
+    c.text(s.x + 12, s.y + 115 - dy, msg, FONT_SMALL, mc);
   } else if (connected) {
     char t[16];
     formatTime(t, sizeof(t), m.connectedSec);
     if (m.rttMs) snprintf(buf, sizeof(buf), "%s  \u00b7  %u ms", t, m.rttMs);
     else snprintf(buf, sizeof(buf), "%s", t);
-    c.text(s.x + 12, s.y + 98, buf, FONT_SMALL, DIM);
+    c.text(s.x + 12, s.y + 98 - dy, buf, FONT_SMALL, DIM);
     if (m.linkCount >= 0) {  // linked nodes, right-aligned on the same row: "55 nodes", or just "55" when that does not fit
       char n[16];
       snprintf(n, sizeof(n), "%d node%s", m.linkCount, m.linkCount == 1 ? "" : "s");
       int room = s.w - 24 - Canvas::textWidth(buf, FONT_SMALL) - 8;
       if (Canvas::textWidth(n, FONT_SMALL) > room) snprintf(n, sizeof(n), "%d", m.linkCount);
       int w = Canvas::textWidth(n, FONT_SMALL);
-      if (w <= room) c.text(s.x + s.w - 12 - w, s.y + 98, n, FONT_SMALL, TEAL);
+      if (w <= room) c.text(s.x + s.w - 12 - w, s.y + 98 - dy, n, FONT_SMALL, TEAL);
     }
   } else {
     char first[56], rest[56];
@@ -417,13 +432,13 @@ void Ui::renderMain(Canvas &c, const Model &m)
     char fit[56];
     ellipsize(fit, sizeof(fit), rest, FONT_SMALL, s.w - 24);
     Color col = m.link == Link::Failed ? hex(0xF08A8A) : DIM;
-    c.text(s.x + 12, s.y + 96, first, FONT_SMALL, col);
-    if (rest[0]) c.text(s.x + 12, s.y + 111, fit, FONT_SMALL, col);
+    c.text(s.x + 12, s.y + 96 - dy, first, FONT_SMALL, col);
+    if (rest[0]) c.text(s.x + 12, s.y + 111 - dy, fit, FONT_SMALL, col);
   }
 
   // level meter: 14 segments, green to red, lit by the active side
   if (connected && !m.tx) {
-    const int segs = 14, x0 = s.x + 12, y0 = s.y + 116, sw = 6, gap = 2;
+    const int segs = 14, x0 = s.x + 12, y0 = s.y + 116 - dy, sw = 6, gap = 2;
     int lit = (m.rx || m.tx) ? (m.level * segs + 50) / 100 : 0;
     if ((m.rx || m.tx) && lit < 1) lit = 1;
     for (int i = 0; i < segs; i++) {
@@ -432,12 +447,13 @@ void Ui::renderMain(Canvas &c, const Model &m)
       c.fillRoundRect(x0 + i * (sw + gap), y0, sw, 9, 2, on ? col : CARD2);
     }
   }
-  // volume
+  // screen lock
   {
-    Rect v = MainLayout::volume(P);
+    Rect v = MainLayout::lock(P);
     if (P) c.fillRoundRect(8, v.y - 4, 156, 36, 14, CARD);
-    iconSpeaker(c, v.x, v.y + 6, DIM, false, true);
-    slider(c, v.x + 30, v.y + 14, v.w - 38, m.volume, TEAL, isPressed(m, Act::Volume));
+    c.fillRoundRect(v.x, v.y, v.w, v.h, 10, m.locked ? TEAL_D : (isPressed(m, Act::Lock) ? EDGE : CARD2));
+    iconLock(c, v.x + 12, v.y + 5, m.locked ? TEXT : DIM, m.locked);
+    c.text(v.x + 36, v.y + 5, m.locked ? "Locked" : "Lock screen", FONT_SMALL, m.locked ? TEXT : DIM);
   }
 
   // ---- number field
@@ -642,7 +658,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
     c.text(r.x + r.w - (P ? 12 : 6), r.y + 8, v, FONT_BODYB, DIM, Align::Right);
   }
 
-  if (P) c.fillRoundRect(8, 284, 156, 118, 14, CARD);
+  if (P) c.fillRoundRect(8, 284, 156, 146, 14, CARD);
   else c.fillRoundRect(376, 52, 256, 112, 14, CARD);
   Rect md = sMode(P);
   c.text(md.x + (P ? 12 : 4), md.y + (P ? 8 : 8), "Talk button", FONT_BODY, TEXT);
@@ -655,22 +671,25 @@ void Ui::renderSettings(Canvas &c, const Model &m)
     c.text(sx + 83, sy + 6, "Latch", FONT_SMALL, on ? TEXT : DIM, Align::Center);
   }
   Rect bp = sBeeps(P);
-  c.text(bp.x + (P ? 12 : 4), bp.y + 8, "Key beeps", FONT_BODY, TEXT);
-  sw(c, bp.x + bp.w - (P ? 56 : 48), bp.y + 5, m.keyBeeps);
+  c.text(bp.x + (P ? 12 : 4), bp.y + (P ? 8 : 4), "Key beeps", FONT_BODY, TEXT);
+  sw(c, bp.x + bp.w - (P ? 56 : 48), bp.y + (P ? 5 : 1), m.keyBeeps);
+  Rect pl = sPttLock(P);
+  c.text(pl.x + (P ? 12 : 4), pl.y + (P ? 8 : 4), P ? "Lock on talk" : "Lock when talking", FONT_BODY, TEXT);
+  sw(c, pl.x + pl.w - (P ? 56 : 48), pl.y + (P ? 5 : 1), m.pttLock);
 
   char line[64];
   snprintf(line, sizeof(line), "%s", m.host[0] ? m.host : "espwavestar.local");
   char fit[64];
   ellipsize(fit, sizeof(fit), line, FONT_SMALL, P ? 140 : 232);
-  c.text(P ? 16 : 392, P ? 420 : 130, fit, FONT_SMALL, TEAL);
+  c.text(P ? 16 : 392, P ? 440 : 139, fit, FONT_SMALL, TEAL);
   if (P) {
     snprintf(line, sizeof(line), "%s", m.ip);
-    c.text(16, 438, line, FONT_SMALL, FAINT);
+    c.text(16, 458, line, FONT_SMALL, TEAL);
     snprintf(line, sizeof(line), "v%s", m.version);
-    c.text(16, 456, line, FONT_SMALL, FAINT);
+    c.text(16, 476, line, FONT_SMALL, TEAL);
   } else {
     snprintf(line, sizeof(line), "%s%sv%s", m.ip, m.ip[0] ? "  \u00b7  " : "", m.version);
-    c.text(392, 146, line, FONT_SMALL, FAINT);
+    c.text(392, 150, line, FONT_SMALL, TEAL);
   }
 }
 
@@ -695,10 +714,16 @@ Hit Ui::hit(const Model &m, int x, int y)
     }
     if (sMode(P).contains(x, y)) return { Act::PttMode, 0 };
     if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
+    if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
     return {};
   }
   if (m.screen == Screen::WifiSetup) return { Act::Back, 0 };  // tap anywhere to leave
   if (m.screen != Screen::Main) return {};
+  if (m.locked) {  // locked: only the lock button, and the talk button while transmitting (to stop)
+    if (MainLayout::lock(m.portrait).contains(x, y)) return { Act::Lock, 0 };
+    if (m.tx && MainLayout::ptt(m.portrait).contains(x, y)) return { Act::Ptt, 0 };
+    return {};
+  }
   if (m.favOpen && !m.portrait) {  // the list covers the screen: it takes every touch
     if (FavLayout::close().contains(x, y)) return { Act::FavClose, 0 };
     Rect ls = FavLayout::list();
@@ -720,8 +745,7 @@ Hit Ui::hit(const Model &m, int x, int y)
   if (MainLayout::gear(P).contains(x, y)) return { Act::OpenSettings, 0 };
   if (MainLayout::statusIcons(P).contains(x, y)) return { Act::Status, 0 };
   if (MainLayout::field(P).contains(x, y)) return { Act::Field, 0 };
-  Rect v = MainLayout::volume(P);
-  if (v.contains(x, y) && x >= v.x + 24) return { Act::Volume, sliderValue(x, v.x + 30, v.w - 38) };
+  if (MainLayout::lock(P).contains(x, y)) return { Act::Lock, 0 };
   return {};
 }
 
@@ -733,9 +757,6 @@ Hit Ui::drag(const Model &m, const Hit &start, int x, int y)
     if (start.act == Act::Volume || start.act == Act::MicGain || start.act == Act::Brightness)
       return { start.act, start.act == Act::MicGain ? micFromBar(sliderValue(x, sTrackX(P), sTrackW(P)))
                                                     : sliderValue(x, sTrackX(P), sTrackW(P)) };
-  } else if (m.screen == Screen::Main && start.act == Act::Volume) {
-    Rect v = MainLayout::volume(P);
-    return { Act::Volume, sliderValue(x, v.x + 30, v.w - 38) };
   }
   return {};
 }

@@ -25,6 +25,7 @@ struct Config {
   // audio and controls
   uint8_t volume = 60, micGain = 50, micChannel = 2;  // micChannel: 0 = MIC1, 1 = MIC2, 2 = both
   bool pttLatch = false, keyBeeps = true;
+  bool pttLock = false;          // lock the touch screen while transmitting in portrait (the hardware talk button still works)
   uint16_t txTimeoutS = 180;     // time-out timer: unkey after this long (0 = off)
   uint8_t jitterMin = 2, jitterMax = 5;  // receive buffer depth in 20 ms frames
   // device

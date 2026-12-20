@@ -68,6 +68,7 @@ class App : public web::Api {
   void pttDown();
   void pttUp();
   void startTx();
+  void setLocked(bool on);
   void stopTx();
   void toast(const char *msg, uint32_t ms = 1800);
   void showSignalAndBattery();
@@ -114,7 +115,7 @@ class App : public web::Api {
   uint32_t touchDowns_ = 0, lastTouchXY_ = 0;  // diagnostics: shown in /api/status
   bool bsClearDone_ = false;
   // call state
-  bool muted_ = false, tx_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, cfgDirty_ = false;
+  bool muted_ = false, tx_ = false, autoLocked_ = false, lockKeep_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, cfgDirty_ = false;
   uint32_t txStartMs_ = 0, mictestUntil_ = 0;
   int peakHold_ = 0; uint32_t peakAt_ = 0, clipAt_ = 0;  // TX meter peak hold and clip lamp
   ui::Link prevLink_ = ui::Link::Idle;

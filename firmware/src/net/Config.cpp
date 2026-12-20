@@ -43,6 +43,7 @@ void fields(Config &c, Field *f, int &n)
   U8("micChannel", &c.micChannel, 0, 2);
   B("pttLatch", &c.pttLatch);
   B("keyBeeps", &c.keyBeeps);
+  B("pttLock", &c.pttLock);
   U16("txTimeoutS", &c.txTimeoutS, 0, 3600);
   U8("jitterMin", &c.jitterMin, 1, 8);
   U8("jitterMax", &c.jitterMax, 1, 12);

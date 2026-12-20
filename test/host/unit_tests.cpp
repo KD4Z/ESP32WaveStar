@@ -473,7 +473,7 @@ static void testLayout()
     r.push_back(MainLayout::mute(p));
     r.push_back(MainLayout::connect(p));
     for (int i = 0; i < MainLayout::KEY_COUNT; i++) r.push_back(MainLayout::key(p, i));
-    if (p) r.push_back(MainLayout::volume(p));
+    if (p) r.push_back(MainLayout::lock(p));
     bool inside = true, overlap = false;
     for (size_t i = 0; i < r.size(); i++) {
       if (r[i].x < 0 || r[i].y < 0 || r[i].x + r[i].w > fw || r[i].y + r[i].h > fh) inside = false;
@@ -489,6 +489,23 @@ static void testLayout()
       for (int i = 0; i < MainLayout::KEY_COUNT; i++) n += k[i] == *want;
       CHECK(n == 1);
     }
+  }
+  // screen lock: unlocked, the button and the talk button hit; locked, only the button does
+  for (int p = 0; p < 2; p++) {
+    ui::Model lm;
+    lm.screen = ui::Screen::Main;
+    lm.portrait = p;
+    ui::Rect lk = MainLayout::lock(p), pt = MainLayout::ptt(p);
+    CHECK(ui::Ui::hit(lm, lk.x + 5, lk.y + 5).act == ui::Act::Lock);
+    CHECK(ui::Ui::hit(lm, pt.x + 5, pt.y + 5).act == ui::Act::Ptt);
+    lm.locked = true;
+    CHECK(ui::Ui::hit(lm, lk.x + 5, lk.y + 5).act == ui::Act::Lock);
+    CHECK(ui::Ui::hit(lm, pt.x + 5, pt.y + 5).act == ui::Act::None);
+    lm.tx = true;  // locked and keyed: the talk button is live so a tap can stop
+    CHECK(ui::Ui::hit(lm, pt.x + 5, pt.y + 5).act == ui::Act::Ptt);
+    lm.tx = false;
+    ui::Rect g = MainLayout::gear(p);
+    CHECK(ui::Ui::hit(lm, g.x + 5, g.y + 5).act == ui::Act::None);
   }
   // landscape: Mute and Connect are the same width and the Talk button spans both
   Rect m = MainLayout::mute(false), c = MainLayout::connect(false), t = MainLayout::ptt(false);

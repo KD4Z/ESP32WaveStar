@@ -9,7 +9,7 @@ enum class Screen : uint8_t { Boot, WifiSetup, Main, Settings, TouchTest };
 enum class Link : uint8_t { Idle, Resolving, Calling, Authenticating, Connected, Failed };
 
 enum class Act : uint8_t {
-  None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps,
+  None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps, Lock, PttLock,
   Restart, WifiSetup,
   Field,     // the digit display: a long press opens the favourites list
   FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
@@ -51,6 +51,8 @@ struct Model {
   uint8_t volume = 60, micGain = 50, brightness = 80;
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
+  bool locked = false;        // screen lock: every touch but the lock button is ignored
+  bool pttLock = false;       // lock the screen while transmitting in portrait
   int8_t wifiBars = -1;       // -1: not connected, 0..4
   int8_t battPct = -1;        // -1: unknown
   bool charging = false;
