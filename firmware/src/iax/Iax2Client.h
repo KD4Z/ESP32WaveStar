@@ -24,6 +24,10 @@ constexpr const char *REASON_REFUSED_AFTER_ACCEPT = "Refused after accept";
 
 enum class CallState : uint8_t { Idle, Calling, Authenticating, Connected, Closing };
 
+// Why a call ended, for deciding whether to redial: Lost = nothing heard (network or Wi-Fi trouble, node gone), Kicked = the far
+// end hung up on a call that was up, Refused = it said no (reject, busy, congestion, hang-up soon after accept, sign-in failure).
+enum class EndKind : uint8_t { Lost, Kicked, Refused };
+
 struct Events {
   virtual ~Events() {}
   virtual void onState(CallState s, const char *detail) {}  // detail: why it ended, for Idle
@@ -56,6 +60,7 @@ class Iax2Client {
   // Starts a call. callNo: any 15-bit non-zero number, ideally random.
   void call(const CallParams &p, uint32_t nowMs, uint16_t callNo);
   void hangup(uint32_t nowMs, const char *cause = "Normal Clear");
+  EndKind endKind() const { return end_; }  // valid once the call is back to Idle
   // Reads packets, retransmits, runs the timers. Call at least every ~10 ms while a call exists.
   void service(uint32_t nowMs);
 
@@ -99,11 +104,12 @@ class Iax2Client {
   bool fullSent_ = false;
   char dtmfPending_ = 0;
   CallStats stats_;
+  EndKind end_ = EndKind::Lost;
 
   uint32_t callMs(uint32_t now) const { return now - startMs_; }
   void log(const char *msg);
   void setState(CallState s, const char *detail = "");
-  void finish(const char *reason);
+  void finish(const char *reason, EndKind kind = EndKind::Refused);
   bool sendNew(uint32_t now);
   bool sendFull(uint8_t type, uint32_t sub, const uint8_t *payload, size_t n, uint32_t now, bool tracked = true,
                 const uint32_t *tsOverride = nullptr);

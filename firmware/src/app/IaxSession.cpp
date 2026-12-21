@@ -94,6 +94,7 @@ void IaxSession::onState(iax::CallState s, const char *detail)
       case iax::CallState::Closing: break;
       case iax::CallState::Idle:
         n.rx = false;
+        n.endKind = (uint8_t)client_->endKind();
         // a call that never came up is a failure; one that ended after it was up, or that we ended, is just over
         if (userEnded_) { n.link = ui::Link::Idle; n.status[0] = 0; }
         else if (wasConnected_) { n.link = ui::Link::Idle; snprintf(n.status, sizeof(n.status), "%s", detail); }

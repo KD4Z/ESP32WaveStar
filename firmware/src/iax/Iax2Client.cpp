@@ -19,8 +19,9 @@ void Iax2Client::setState(CallState s, const char *detail)
   ev_.onState(s, detail);
 }
 
-void Iax2Client::finish(const char *reason)
+void Iax2Client::finish(const char *reason, EndKind kind)
 {
+  end_ = kind;
   for (auto &q : q_) q.used = false;
   if (state_ != CallState::Idle) setState(CallState::Idle, reason);
   spurtOpen_ = false;
@@ -133,7 +134,7 @@ void Iax2Client::retransmit(uint32_t now, bool all)
   for (auto &q : q_) {
     if (!q.used || (!all && (int32_t)(now - q.nextMs) < 0)) continue;
     if (q.tries >= MAX_TRIES) {
-      finish(state_ == CallState::Calling || state_ == CallState::Authenticating ? "No response" : "Connection lost");
+      finish(state_ == CallState::Calling || state_ == CallState::Authenticating ? "No response" : "Connection lost", EndKind::Lost);
       return;
     }
     q.tries++;
@@ -183,7 +184,7 @@ void Iax2Client::service(uint32_t now)
   }
   if (state_ == CallState::Connected) {
     if (now - lastRxMs_ > IDLE_TIMEOUT_MS) {
-      finish("Connection lost");
+      finish("Connection lost", EndKind::Lost);
       return;
     }
     if ((int32_t)(now - nextPingMs_) >= 0) {
@@ -198,7 +199,7 @@ void Iax2Client::service(uint32_t now)
       sendFull(FT_DTMF_END, (uint8_t)c, nullptr, 0, now);
     }
   } else if (now - startMs_ > CONNECT_TIMEOUT_MS) {
-    finish("No response");
+    finish("No response", EndKind::Lost);
   }
 }
 
@@ -284,7 +285,7 @@ void Iax2Client::handleControl(const FullHdr &h, uint32_t now)
   switch (h.subclass) {
     case CTL_RADIO_KEY: ev_.onRemoteKey(true); break;
     case CTL_RADIO_UNKEY: ev_.onRemoteKey(false); break;
-    case CTL_HANGUP: finish("Remote hung up"); break;
+    case CTL_HANGUP: finish("Remote hung up", state_ == CallState::Connected ? EndKind::Kicked : EndKind::Refused); break;
     case CTL_BUSY: finish("Busy"); break;
     case CTL_CONGESTION: finish("Congestion"); break;
     default: break;  // ANSWER, RINGING, PROGRESS...: ACCEPT already made the call
@@ -355,9 +356,9 @@ void Iax2Client::handleIax(const FullHdr &h, const uint8_t *pl, size_t n, uint32
       break;
     case CMD_HANGUP:
       sendAck(h);
-      if (ie.cause[0]) finish(ie.cause);
-      else if (state_ == CallState::Connected && now - acceptMs_ < REFUSED_AFTER_ACCEPT_MS) finish(REASON_REFUSED_AFTER_ACCEPT);
-      else finish("Remote hung up");
+      if (state_ != CallState::Connected) finish(ie.cause[0] ? ie.cause : "Remote hung up", EndKind::Refused);
+      else if (!ie.cause[0] && now - acceptMs_ < REFUSED_AFTER_ACCEPT_MS) finish(REASON_REFUSED_AFTER_ACCEPT, EndKind::Refused);
+      else finish(ie.cause[0] ? ie.cause : "Remote hung up", EndKind::Kicked);
       break;
     case CMD_PING: {
       sendFull(FT_IAX, CMD_PONG, nullptr, 0, now, true, &h.ts);
@@ -384,7 +385,7 @@ void Iax2Client::handleIax(const FullHdr &h, const uint8_t *pl, size_t n, uint32
       retransmit(now, true);
       break;
     case CMD_INVAL:
-      finish("Call unknown to peer");
+      finish("Call unknown to peer", EndKind::Lost);
       break;
     case CMD_TXREQ:
       sendAck(h);

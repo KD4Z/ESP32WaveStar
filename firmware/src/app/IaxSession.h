@@ -16,6 +16,7 @@ struct SessionSnapshot {
   ui::Link link = ui::Link::Idle;
   char node[16] = "";
   char status[56] = "";
+  uint8_t endKind = 0;      // iax::EndKind of the last call that ended
   bool rx = false;
   uint32_t connectedSinceMs = 0;
   uint16_t rttMs = 0;

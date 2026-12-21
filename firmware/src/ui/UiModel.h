@@ -9,7 +9,7 @@ enum class Screen : uint8_t { Boot, WifiSetup, Main, Settings, TouchTest };
 enum class Link : uint8_t { Idle, Resolving, Calling, Authenticating, Connected, Failed };
 
 enum class Act : uint8_t {
-  None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps, Lock, PttLock,
+  None, Key, Backspace, ClearAll, Connect, Ptt, Mute, OpenSettings, Back, Volume, MicGain, Brightness, PttMode, KeyBeeps, Lock, PttLock, AutoReconnect,
   Tab,        // a settings tab (arg = index)
   EqFlat,     // the equaliser's Flat button
   Eq1, Eq2, Eq3, Eq4, Eq5,  // equaliser bands, value 0..100 (50 = flat); consecutive
@@ -61,6 +61,7 @@ struct Model {
   char ssid[33] = "";         // Wi-Fi network we are on
   bool locked = false;        // screen lock: every touch but the lock button is ignored
   bool pttLock = false;       // lock the screen while transmitting in portrait
+  bool autoReconnect = false; // redial the last node when the link drops
   int8_t wifiBars = -1;       // -1: not connected, 0..4
   int8_t battPct = -1;        // -1: unknown
   bool charging = false;

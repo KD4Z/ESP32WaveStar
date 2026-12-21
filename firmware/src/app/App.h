@@ -70,6 +70,8 @@ class App : public web::Api {
   void startTx();
   void setLocked(bool on);
   void stopTx();
+  void userHangup();
+  void serviceReconnect(uint32_t now);
   void toast(const char *msg, uint32_t ms = 1800);
   void showSignalAndBattery();
   void setBacklightFor(uint32_t now);
@@ -121,6 +123,11 @@ class App : public web::Api {
   ui::Link prevLink_ = ui::Link::Idle;
   SessionSnapshot snap_;
   char lastNode_[12] = "";
+  // auto reconnect: wantUp_ = we are (or were just) linked and nobody asked to hang up
+  bool wantUp_ = false, arActive_ = false, arTrying_ = false, arBusy_ = false;
+  char arNode_[12] = "";
+  uint8_t arAttempts_ = 0;
+  uint32_t arNextMs_ = 0;  // when the next try is due; while a try runs, when it started
   // favourites: the list (kept in NVS), the touch state of the popup, and the pending callsign lookup
   fav::List favs_;
   bool favMoved_ = false, favLong_ = false;

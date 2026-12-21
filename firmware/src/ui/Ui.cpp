@@ -217,9 +217,11 @@ int sTrackW(bool p) { return p ? 132 : 330; }
 Rect sSliderRow(bool p, int i) { return p ? Rect{ 8, 164 + i * 58, 156, 56 } : Rect{ 120, 56 + i * 36, 504, 34 }; }
 int sTrackY(bool p, const Rect &r) { return r.y + (p ? 40 : 17); }
 // Toggles
-Rect sMode(bool p) { return p ? Rect{ 8, 164, 156, 66 } : Rect{ 120, 56, 504, 34 }; }
-Rect sBeeps(bool p) { return p ? Rect{ 8, 234, 156, 34 } : Rect{ 120, 92, 504, 34 }; }
-Rect sPttLock(bool p) { return p ? Rect{ 8, 272, 156, 34 } : Rect{ 120, 128, 504, 34 }; }
+// landscape: two columns of rows 36 apart; portrait: one column
+Rect sMode(bool p) { return p ? Rect{ 8, 164, 156, 66 } : Rect{ 120, 56, 250, 34 }; }
+Rect sBeeps(bool p) { return p ? Rect{ 8, 234, 156, 34 } : Rect{ 120, 92, 250, 34 }; }
+Rect sPttLock(bool p) { return p ? Rect{ 8, 272, 156, 34 } : Rect{ 382, 56, 250, 34 }; }
+Rect sAutoRc(bool p) { return p ? Rect{ 8, 310, 156, 34 } : Rect{ 382, 92, 250, 34 }; }
 // Audio: five vertical sliders and a Flat button
 int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
 int eqTop(bool p) { return p ? 206 : 76; }
@@ -686,8 +688,11 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       c.text(bp.x + (P ? 12 : 8), bp.y + 8, "Key beeps", FONT_BODY, TEXT);
       sw(c, bp.x + bp.w - (P ? 56 : 56), bp.y + 5, m.keyBeeps);
       Rect pl = sPttLock(P);
-      c.text(pl.x + (P ? 12 : 8), pl.y + 8, P ? "Lock on talk" : "Lock screen on hardware talk button", FONT_BODY, TEXT);
+      c.text(pl.x + (P ? 12 : 8), pl.y + 8, P ? "Lock on talk" : "Lock Screen during PTT", FONT_BODY, TEXT);
       sw(c, pl.x + pl.w - 56, pl.y + 5, m.pttLock);
+      Rect ar = sAutoRc(P);
+      c.text(ar.x + (P ? 12 : 8), ar.y + 8, P ? "Reconnect" : "Auto Reconnect", FONT_BODY, TEXT);
+      sw(c, ar.x + ar.w - 56, ar.y + 5, m.autoReconnect);
       break;
     }
     case 2: {  // Network
@@ -829,6 +834,7 @@ Hit Ui::hit(const Model &m, int x, int y)
       if (sMode(P).contains(x, y)) return { Act::PttMode, 0 };
       if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
       if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
+      if (sAutoRc(P).contains(x, y)) return { Act::AutoReconnect, 0 };
     } else if (m.tab == 3) {
       if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };
       for (int i = 0; i < 5; i++)

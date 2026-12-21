@@ -47,6 +47,7 @@ void fields(Config &c, Field *f, int &n)
   B("pttLatch", &c.pttLatch);
   B("keyBeeps", &c.keyBeeps);
   B("pttLock", &c.pttLock);
+  B("autoReconnect", &c.autoReconnect);
   U8("eq1", &c.eq[0], 0, 100);
   U8("eq2", &c.eq[1], 0, 100);
   U8("eq3", &c.eq[2], 0, 100);

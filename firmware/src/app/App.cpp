@@ -99,6 +99,7 @@ void App::applyAudioConfig()
   m_.pttLatch = cfg_.pttLatch;
   m_.keyBeeps = cfg_.keyBeeps;
   m_.pttLock = cfg_.pttLock;
+  m_.autoReconnect = cfg_.autoReconnect;
   for (int i = 0; i < 5; i++) m_.eq[i] = cfg_.eq[i];
   audio_.setTxEq(cfg_.eq);
 }
@@ -229,6 +230,7 @@ void App::loop()
   }
   updateOrientation(now);
   syncModel(now);
+  serviceReconnect(now);
   setBacklightFor(now);
   serviceNodeInfo(now);
   // The amplifier stays on while linked and while the screen is awake (on and not dimmed), so the first key beep after a
@@ -396,6 +398,8 @@ void App::syncModel(uint32_t now)
     prevLink_ = snap_.link;
     if (snap_.link == Link::Connected) {
       if (cfg_.keyBeeps) audio_.chime(true);
+      wantUp_ = true;
+      arActive_ = arTrying_ = false;
       snprintf(lastNode_, sizeof(lastNode_), "%s", snap_.node);
       if (favs_.touch(snap_.node)) saveFavorites();  // a node we reached goes to the top of the favourites
       if (favs_.needsInfo(snap_.node)) {  // new to us: ask the node listing who it is, a few seconds in so the call settles first
@@ -411,6 +415,17 @@ void App::syncModel(uint32_t now)
       if (tx_) stopTx();
       if (cfg_.keyBeeps) audio_.chime(false);
       m_.typed[0] = 0;
+      if (wantUp_ && cfg_.autoReconnect && snap_.endKind != (uint8_t)iax::EndKind::Kicked) {
+        // the link dropped and nobody hung up: start the hold-off ladder. A refusal goes straight to the slow stage.
+        bool refused = snap_.endKind == (uint8_t)iax::EndKind::Refused;
+        snprintf(arNode_, sizeof(arNode_), "%s", lastNode_);
+        arActive_ = true;
+        arTrying_ = false;
+        arAttempts_ = refused ? 20 : 0;
+        arNextMs_ = now + (refused ? 600000UL : 5000UL);
+      } else if (snap_.endKind == (uint8_t)iax::EndKind::Kicked) {
+        wantUp_ = false;  // the far end hung up on us on purpose: stay down
+      }
     }
     if (snap_.link != Link::Idle && snap_.link != Link::Failed && m_.favOpen) closeFavorites();
     dirty_ = true;
@@ -418,6 +433,9 @@ void App::syncModel(uint32_t now)
   m_.link = snap_.link;
   snprintf(m_.node, sizeof(m_.node), "%s", snap_.node);
   snprintf(m_.status, sizeof(m_.status), "%s", snap_.status);
+  if (arActive_ && !arTrying_ && (snap_.link == Link::Idle || snap_.link == Link::Failed))
+    snprintf(m_.status, sizeof(m_.status), "Reconnecting to %s: try %u, in %us", arNode_, (unsigned)arAttempts_ + 1,
+             (unsigned)((int32_t)(arNextMs_ - now) > 0 ? (arNextMs_ - now + 999) / 1000 : 0));
   snprintf(m_.lastNode, sizeof(m_.lastNode), "%s", lastNode_);
   m_.rx = snap_.rx;
   m_.tx = tx_;
@@ -508,6 +526,7 @@ void App::handleButtons(uint32_t now)
   }
   if (buttons_.heldFor(hw::Buttons::Pwr, 3000)) {
     if (tx_) stopTx();
+    userHangup();
     session_.disconnect();
     displayOn_ = false;
     display_.setBacklight(0);
@@ -689,6 +708,11 @@ void App::onAction(const Hit &h, bool fromDrag)
       cfgDirty_ = true;
       break;
     }
+    case Act::AutoReconnect:
+      cfg_.autoReconnect = m_.autoReconnect = !m_.autoReconnect;
+      if (!cfg_.autoReconnect) arActive_ = false;
+      cfgDirty_ = true;
+      break;
     case Act::PttLock:
       cfg_.pttLock = m_.pttLock = !m_.pttLock;
       cfgDirty_ = true;
@@ -742,13 +766,57 @@ void App::onKey(char c)
   if (cfg_.keyBeeps) audio_.keyBeep(c);
 }
 
+void App::userHangup() { wantUp_ = arActive_ = arTrying_ = false; }
+
+// Hold-off ladder after a drop: 10 tries 5 s apart, then 10 tries 60 s apart, then one try every 10 minutes, until linked or cancelled.
+void App::serviceReconnect(uint32_t now)
+{
+  if (!arActive_ || !cfg_.autoReconnect) return;
+  bool idle = m_.link == Link::Idle || m_.link == Link::Failed;
+  if (!idle) {  // a try is in progress (or we are linked)
+    if (arTrying_) arBusy_ = true;
+    return;
+  }
+  if (arTrying_) {  // idle again: the try ended without a link (the session may take a moment to leave Idle after connect())
+    if (!arBusy_ && now - arNextMs_ < 3000) return;
+    arTrying_ = arBusy_ = false;
+    if (snap_.endKind == (uint8_t)iax::EndKind::Kicked) {  // hung up on us: stop trying
+      arActive_ = wantUp_ = false;
+      dirty_ = true;
+      return;
+    }
+    if (snap_.endKind == (uint8_t)iax::EndKind::Refused && arAttempts_ < 20) arAttempts_ = 20;  // busy or rejected: slow stage
+    uint32_t wait = arAttempts_ < 10 ? 5000UL : (arAttempts_ < 20 ? 60000UL : 600000UL);
+    arNextMs_ = now + wait;
+    dirty_ = true;
+    return;
+  }
+  if ((int32_t)(now - arNextMs_) < 0) return;
+  if (WiFi.status() != WL_CONNECTED) {  // no network is not a failed try: look again shortly
+    arNextMs_ = now + 2000;
+    return;
+  }
+  if (arAttempts_ < 255) arAttempts_++;
+  arTrying_ = true;
+  arBusy_ = false;
+  arNextMs_ = now;
+  session_.connect(arNode_);
+}
+
 void App::onConnectPressed()
 {
   if (m_.link == Link::Connected || m_.link == Link::Calling || m_.link == Link::Authenticating || m_.link == Link::Resolving) {
     if (tx_) stopTx();
+    userHangup();
     session_.disconnect();
     return;
   }
+  if (arActive_ && (m_.link == Link::Idle || m_.link == Link::Failed) && !m_.typed[0]) {  // Connect while a redial is pending: cancel it
+    userHangup();
+    toast("Auto reconnect stopped");
+    return;
+  }
+  userHangup();
   const char *node = m_.typed[0] ? m_.typed : lastNode_;
   if (!node[0]) {
     toast("Enter a node number");
@@ -955,9 +1023,11 @@ bool App::command(const String &name, const String &arg, String &reply)
 {
   if (name == "connect") {
     if (!Config::validNode(arg.c_str()) && !cfg_.hubHost[0]) { reply = "not a node number"; return false; }
+    userHangup();
     session_.connect(arg.c_str());
   } else if (name == "disconnect") {
     if (tx_) stopTx();
+    userHangup();
     session_.disconnect();
   } else if (name == "mute") {
     toggleMute();
