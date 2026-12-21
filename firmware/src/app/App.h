@@ -14,6 +14,7 @@
 #include "../hw/TouchPanel.h"
 #include "../net/Config.h"
 #include "../net/Favorites.h"
+#include "../net/Schedule.h"
 #include "../net/NodeInfo.h"
 #include "../net/WebUi.h"
 #include "../ui/Ui.h"
@@ -76,6 +77,15 @@ class App : public web::Api {
   void showSignalAndBattery();
   void setBacklightFor(uint32_t now);
   void updateSaverModel(uint32_t now);
+  void startNtp();
+  // scheduler
+  void serviceSchedule(uint32_t now);
+  void schedStart(int i, uint32_t now);
+  void schedDial(uint32_t now);
+  void schedEnd(uint32_t now);
+  void schedSync();
+  void schedSaveRow(int i);
+  bool arOn() const { return cfg_.autoReconnect || schedPhase_ == SP_Running; }
   void openPortal();
   void closePortal();
   int wifiBars() const;
@@ -129,6 +139,17 @@ class App : public web::Api {
   char arNode_[12] = "";
   uint8_t arAttempts_ = 0;
   uint32_t arNextMs_ = 0;  // when the next try is due; while a try runs, when it started
+  // scheduler: an event that connects remembers what we were linked to, and puts it back when the stay is over
+  enum SchedPhase : uint8_t { SP_None, SP_Dial, SP_Running, SP_Return };
+  SchedPhase schedPhase_ = SP_None;
+  sched::Event sev_[sched::MAX];
+  sched::Runner srun_;
+  bool schedHadLink_ = false, schedKeep_ = false;  // were we linked when the event began / was that node the event's own
+  char schedPrior_[12] = "", schedNode_[12] = "";
+  uint16_t schedDur_ = 0;
+  uint32_t schedEndMs_ = 0, schedWaitMs_ = 0, schedTickMs_ = 0, repeatMs_ = 0;
+  bool scrollMoved_ = false;
+  int scrollLastY_ = 0;
   // favourites: the list (kept in NVS), the touch state of the popup, and the pending callsign lookup
   fav::List favs_;
   bool favMoved_ = false, favLong_ = false;

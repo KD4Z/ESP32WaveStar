@@ -53,6 +53,8 @@ class Ui {
   // What a touch at (x, y) means on the current screen. Slider hits carry the value.
   static Hit hit(const Model &m, int x, int y);
   // Same control while a finger drags (sliders follow the finger outside their row); None for other controls.
+  // the tab rail (landscape) scrolls: how far it can go
+  static int tabMaxScroll();
   static Hit drag(const Model &m, const Hit &start, int x, int y);
 
  private:
@@ -61,6 +63,8 @@ class Ui {
   static void renderMain(gfx::Canvas &c, const Model &m);
   static void renderSettings(gfx::Canvas &c, const Model &m);
   static void renderSaver(gfx::Canvas &c, const Model &m);
+  static void renderSchedEdit(gfx::Canvas &c, const Model &m);
+  static void renderSchedTab(gfx::Canvas &c, const Model &m, const Rect &card);
   static void renderAbout(gfx::Canvas &c, const Model &m, const Rect &card);
   static void renderTouchTest(gfx::Canvas &c, const Model &m);
   static void renderFavorites(gfx::Canvas &c, const Model &m);

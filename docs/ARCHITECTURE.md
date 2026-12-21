@@ -70,6 +70,15 @@ fails), `Display` (QSPI panel, V1/V2 detection, double-buffered DMA rotation, ba
 hold detection), `Battery` (median-filtered ADC, discharge curve, charge inference), `Es8311`/`Es7210` (register sequences after Espressif's esp_codec_dev), `AudioIo`
 (I2S duplex). Pin and address constants are in `hw/Pins.h`.
 
+## Scheduler
+
+`net/Schedule.h` (portable) holds six events, each stored as one text setting `ev1`..`ev6` (`on,HH:MM,c|r,node,minutes`) and a `Runner` that says which event
+is due for a local day and minute, once. `App::serviceSchedule` feeds it the NTP time (set up with the `tz` POSIX zone) every second and runs the stay:
+a connect event notes the node we are linked to (only if linked), drops it, calls its own node, and when the stay ends (minutes, 0 = unlimited) drops
+that and calls the noted node again; a restart event reboots. While a scheduled stay runs the auto-reconnect ladder is active even if the setting is off
+(`App::arOn`). A hang-up or connect by hand cancels the stay and forgets the noted node. Editing is on the web page (Schedule section) and on the device (Settings > Schedule), in landscape or portrait: the list opens a full-screen
+editor laid out for each. The Settings tab rail scrolls in landscape.
+
 ## Adding things
 
 - A setting: one line in the `fields()` table in `net/Config.cpp` (NVS, text form and validation all follow), one entry in `F` in

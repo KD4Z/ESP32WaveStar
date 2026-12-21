@@ -19,7 +19,8 @@ constexpr Color BLUE = hex(0x60A5FA);
 // ---- helpers -------------------------------------------------------------------------------------------------------
 bool isPressed(const Model &m, Act a, int arg = 0)
 {
-  return m.pressed.act == a && (a != Act::Key || m.pressed.arg == arg);
+  bool keyed = a == Act::Key || a == Act::SchedOpen || a == Act::SchedToggle || a == Act::SchedKey || a == Act::SchedAction;
+  return m.pressed.act == a && (!keyed || m.pressed.arg == arg);
 }
 
 void ellipsize(char *out, size_t cap, const char *in, const Font &f, int maxW)
@@ -207,9 +208,43 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Toggles", "Network", "Audio", "About" };
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Toggles", "Network", "Audio", "Schedule", "About" };
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
-Rect sTab(bool p, int i) { return p ? Rect{ 8 + (i % 3) * 52, 92 + (i / 3) * 30, 50, 28 } : Rect{ 8, 52 + i * 23, 96, 20 }; }
+// landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
+constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
+Rect sTab(bool p, int i, int scroll = 0) { return p ? Rect{ 8 + (i % 3) * 52, 92 + (i / 3) * 30, 50, 28 } : Rect{ 8, kRailTop + i * kRailStep - scroll, 96, 20 }; }
+// Schedule list: portrait, one row per event; landscape, two columns of three. The switch sits at the right of its cell.
+Rect schRow(bool p, int i)
+{
+  if (p) return Rect{ 8, 160 + i * 62, 156, 60 };
+  return Rect{ 118 + (i / 3) * 258, 56 + (i % 3) * 36, 252, 34 };
+}
+Rect schSwitch(bool p, int i) { Rect r = schRow(p, i); return Rect{ r.x + r.w - 64, r.y, 64, r.h > 40 ? 36 : r.h }; }
+// Schedule editor (the whole frame). Landscape: steppers on the left, node and keypad on the right.
+Rect edDone(bool) { return Rect{ 8, 8, 92, 36 }; }
+Rect edClear(bool p) { return p ? Rect{ 100, 8, 64, 36 } : Rect{ 108, 8, 76, 36 }; }
+Rect edOn(bool p) { return p ? Rect{ 8, 80, 156, 34 } : Rect{ 440, 8, 192, 36 }; }
+Rect edHour(bool p) { return p ? Rect{ 8, 120, 156, 38 } : Rect{ 8, 54, 140, 38 }; }
+Rect edMin(bool p) { return p ? Rect{ 8, 162, 156, 38 } : Rect{ 156, 54, 140, 38 }; }
+Rect edAct(bool p) { return p ? Rect{ 8, 206, 156, 32 } : Rect{ 8, 98, 288, 32 }; }
+Rect edDur(bool p) { return p ? Rect{ 8, 246, 156, 38 } : Rect{ 8, 134, 288, 34 }; }
+Rect edNode(bool p) { return p ? Rect{ 8, 290, 156, 34 } : Rect{ 312, 54, 320, 34 }; }
+Rect edDn(const Rect &r) { return Rect{ r.x, r.y, 44, r.h }; }
+Rect edUp(const Rect &r) { return Rect{ r.x + r.w - 44, r.y, 44, r.h }; }
+const char kEdKeys[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '<', '0', ' ' };
+const char kEdKeysL[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '<', ' ' };  // landscape: two rows of six
+char edKeyChar(bool p, int i) { return p ? kEdKeys[i] : kEdKeysL[i]; }
+Rect edKey(bool p, int i)
+{
+  if (p) return Rect{ 8 + (i % 3) * 53, 334 + (i / 3) * 48, 50, 44 };
+  return Rect{ 312 + (i % 6) * 54, 94 + (i / 6) * 40, 52, 36 };
+}
+void durText(char *out, size_t cap, uint16_t d)
+{
+  if (d == 0) snprintf(out, cap, "Unlimited");
+  else if (d % 60 == 0) snprintf(out, cap, "%u h", (unsigned)(d / 60));
+  else snprintf(out, cap, "%u min", (unsigned)d);
+}
 Rect sCard(bool p) { return p ? Rect{ 8, 156, 156, 396 } : Rect{ 112, 52, 520, 112 }; }
 // Levels: landscape: label, track and value share a row; portrait: the track sits under the label
 int sTrackX(bool p) { return p ? 20 : 228; }
@@ -261,6 +296,11 @@ void Ui::render(Canvas &c, const Model &m)
     renderSaver(c, m);
     return;
   }
+  if (m.screen == Screen::Settings && m.schedEdit >= 0) {
+    c.clear(BG);
+    renderSchedEdit(c, m);
+    return;
+  }
   c.clear(BG);
   if (m.favOpen && !m.portrait && m.screen == Screen::Main) {
     renderFavorites(c, m);  // it covers nearly the whole frame: the main screen is not drawn under it (a redraw costs real time)
@@ -294,6 +334,110 @@ void Ui::render(Canvas &c, const Model &m)
       ellipsize(fit, sizeof(fit), l2, FONT_BODYB, w - 36);
       c.text(cw / 2, y + 31, fit, FONT_BODYB, TEXT, Align::Center);
     }
+  }
+}
+
+// One line describing an event: "07:30  Connect 29332  1 h"
+static void schedSummary(char *out, size_t cap, const SchedRow &e)
+{
+  char d[16];
+  durText(d, sizeof(d), e.dur);
+  if (e.restart) snprintf(out, cap, "%02d:%02d  Restart", e.hour, e.minute);
+  else snprintf(out, cap, "%02d:%02d  %s  %s", e.hour, e.minute, e.node[0] ? e.node : "no node", d);
+}
+static bool schedUnused(const SchedRow &e) { return !e.on && !e.restart && !e.node[0] && e.hour == 0 && e.minute == 0; }
+
+void Ui::renderSchedTab(Canvas &c, const Model &m, const Rect &cd)
+{
+  const bool P = m.portrait;
+  (void)cd;
+  for (int i = 0; i < SCHED_MAX; i++) {
+    Rect r = schRow(P, i);
+    const SchedRow &e = m.sched[i];
+    c.fillRoundRect(r.x, r.y, r.w, r.h, 10, isPressed(m, Act::SchedOpen, i) ? EDGE : CARD2);
+    char tm[8], d[16], detail[32], fit[32];
+    if (schedUnused(e)) {
+      if (P) {
+        snprintf(tm, sizeof(tm), "%d", i + 1);
+        c.text(r.x + 10, r.y + 3, tm, FONT_BODYB, DIM);
+        c.text(r.x + 10, r.y + 34, "Tap to set", FONT_SMALL, FAINT);
+      } else {
+        snprintf(detail, sizeof(detail), "%d   Tap to set", i + 1);
+        c.text(r.x + 10, r.y + 9, detail, FONT_SMALL, FAINT);
+      }
+      continue;
+    }
+    snprintf(tm, sizeof(tm), "%02d:%02d", e.hour, e.minute);
+    durText(d, sizeof(d), e.dur);
+    if (e.restart) snprintf(detail, sizeof(detail), "Restart");
+    else if (P) snprintf(detail, sizeof(detail), "Node %s", e.node[0] ? e.node : "-");
+    else snprintf(detail, sizeof(detail), "%s  %s", e.node[0] ? e.node : "no node", d);
+    if (P) {
+      c.text(r.x + 10, r.y + 3, tm, FONT_BODYB, e.on ? TEXT : DIM);
+      sw(c, r.x + r.w - 54, r.y + 5, e.on);
+      c.text(r.x + 10, r.y + 27, detail, FONT_SMALL, e.on ? TEAL : DIM);
+      if (!e.restart) c.text(r.x + 10, r.y + 41, d, FONT_SMALL, FAINT);
+    } else {
+      c.text(r.x + 10, r.y + 6, tm, FONT_BODYB, e.on ? TEXT : DIM);
+      ellipsize(fit, sizeof(fit), detail, FONT_SMALL, r.w - 136);
+      c.text(r.x + 76, r.y + 9, fit, FONT_SMALL, e.on ? TEAL : DIM);
+      sw(c, r.x + r.w - 54, r.y + 5, e.on);
+    }
+  }
+}
+
+static void stepper(Canvas &c, const Rect &r, const char *text, bool dnDown, bool upDown, bool dim)
+{
+  c.fillRoundRect(r.x, r.y, r.w, r.h, 10, CARD);
+  c.fillRoundRect(r.x + 1, r.y + 1, 42, r.h - 2, 9, dnDown ? EDGE : CARD2);
+  c.fillRoundRect(r.x + r.w - 43, r.y + 1, 42, r.h - 2, 9, upDown ? EDGE : CARD2);
+  c.text(r.x + 22, r.y + r.h / 2 - 10, "-", FONT_BODYB, dim ? FAINT : TEXT, Align::Center);
+  c.text(r.x + r.w - 22, r.y + r.h / 2 - 10, "+", FONT_BODYB, dim ? FAINT : TEXT, Align::Center);
+  c.text(r.x + r.w / 2, r.y + r.h / 2 - 10, text, FONT_BODYB, dim ? FAINT : TEXT, Align::Center);
+}
+
+void Ui::renderSchedEdit(Canvas &c, const Model &m)
+{
+  const bool P = m.portrait;
+  const SchedRow &e = m.sched[m.schedEdit];
+  Rect d = edDone(P);
+  c.fillRoundRect(d.x, d.y, d.w, d.h, 12, isPressed(m, Act::SchedDone) ? EDGE : CARD2);
+  c.text(d.x + d.w / 2, d.y + 9, "Done", FONT_BODYB, TEXT, Align::Center);
+  Rect cl = edClear(P);
+  c.fillRoundRect(cl.x, cl.y, cl.w, cl.h, 12, isPressed(m, Act::SchedClear) ? EDGE : CARD2);
+  c.text(cl.x + cl.w / 2, cl.y + 9, "Clear", FONT_BODY, DIM, Align::Center);
+  char t[24];
+  snprintf(t, sizeof(t), "Event %d", m.schedEdit + 1);
+  if (P) c.text(86, 52, t, FONT_BODYB, TEAL, Align::Center);
+  else c.text(300, 11, t, FONT_TITLE, TEAL, Align::Center);
+
+  Rect on = edOn(P);
+  c.text(on.x + 4, on.y + (P ? 8 : 9), "Enabled", FONT_BODY, TEXT);
+  sw(c, on.x + on.w - (P ? 52 : 60), on.y + (P ? 5 : 6), e.on);
+  snprintf(t, sizeof(t), "Hour  %02d", e.hour);
+  stepper(c, edHour(P), t, isPressed(m, Act::SchedHourDn), isPressed(m, Act::SchedHourUp), false);
+  snprintf(t, sizeof(t), "Min  %02d", e.minute);
+  stepper(c, edMin(P), t, isPressed(m, Act::SchedMinDn), isPressed(m, Act::SchedMinUp), false);
+  Rect a = edAct(P);
+  c.fillRoundRect(a.x, a.y, a.w, a.h, 16, EDGE);
+  c.fillRoundRect(a.x + 2 + (e.restart ? a.w / 2 - 2 : 0), a.y + 2, a.w / 2 - 2, a.h - 4, 14, TEAL_D);
+  c.text(a.x + a.w / 4, a.y + 7, "Connect", FONT_SMALL, e.restart ? DIM : TEXT, Align::Center);
+  c.text(a.x + a.w * 3 / 4, a.y + 7, "Restart", FONT_SMALL, e.restart ? TEXT : DIM, Align::Center);
+  durText(t, sizeof(t), e.dur);
+  stepper(c, edDur(P), t, isPressed(m, Act::SchedDurDn), isPressed(m, Act::SchedDurUp), e.restart);
+  Rect nd = edNode(P);
+  c.fillRoundRect(nd.x, nd.y, nd.w, nd.h, 10, CARD);
+  char nodeText[24];
+  if (e.restart) snprintf(nodeText, sizeof(nodeText), "no node needed");
+  else snprintf(nodeText, sizeof(nodeText), "Node %s%s", e.node, e.node[0] ? "" : "-");
+  c.text(nd.x + nd.w / 2, nd.y + 7, nodeText, FONT_BODYB, e.restart ? FAINT : TEAL, Align::Center);
+  for (int i = 0; i < 12; i++) {
+    char ch = edKeyChar(P, i);
+    if (ch == ' ') continue;
+    Rect k = edKey(P, i);
+    c.fillRoundRect(k.x, k.y, k.w, k.h, 10, isPressed(m, Act::SchedKey, ch) ? EDGE : CARD2);
+    char s2[2] = { ch, 0 };
+    c.text(k.x + k.w / 2, k.y + (P ? 11 : 7), s2, FONT_BODYB, e.restart ? FAINT : TEXT, Align::Center);
   }
 }
 
@@ -712,12 +856,21 @@ void Ui::renderSettings(Canvas &c, const Model &m)
   c.text(wf.x + wf.w / 2, wf.y + 9, m.wifiOpening ? "Opening\u2026" : "Wi-Fi setup", FONT_BODY, m.wifiOpening ? TEXT : DIM, Align::Center);
 
   // tabs
+  if (!P) c.setClip(0, kRailTop - 2, 110, kRailH + 2);  // the rail scrolls: nothing may spill onto the title or the screen edge
   for (int i = 0; i < TAB_COUNT; i++) {
-    Rect t = sTab(P, i);
+    Rect t = sTab(P, i, P ? 0 : m.tabScroll);
     bool sel = m.tab == i;
     c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
     if (P) c.text(t.x + t.w / 2, t.y + 7, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
     else c.text(t.x + 12, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM);
+  }
+  if (!P) {
+    c.resetClip();
+    int ms = Ui::tabMaxScroll();
+    if (ms > 0) {  // a thin marker at the rail's edge: where in the list we are
+      int th = kRailH * kRailH / (kRailH + ms), ty = kRailTop + (kRailH - th) * m.tabScroll / ms;
+      c.fillRoundRect(107, ty, 3, th, 1, EDGE);
+    }
   }
   Rect cd = sCard(P);
   c.fillRoundRect(cd.x, cd.y, cd.w, cd.h, 14, CARD);
@@ -820,6 +973,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       c.text(fl.x + fl.w / 2, fl.y + 7, "Flat", FONT_BODY, DIM, Align::Center);
       break;
     }
+    case 4: renderSchedTab(c, m, cd); break;
     default: renderAbout(c, m, cd); break;
   }
 }
@@ -880,15 +1034,37 @@ void Ui::renderAbout(Canvas &c, const Model &m, const Rect &cd)
 
 // ---- touch -------------------------------------------------------------------------------------------------------------------
 
+int Ui::tabMaxScroll() { return TAB_COUNT * kRailStep - kRailH > 0 ? TAB_COUNT * kRailStep - kRailH : 0; }
+
 Hit Ui::hit(const Model &m, int x, int y)
 {
+  if (m.screen == Screen::Settings && m.schedEdit >= 0) {
+    const bool P = m.portrait;
+    if (edDone(P).contains(x, y)) return { Act::SchedDone, 0 };
+    if (edClear(P).contains(x, y)) return { Act::SchedClear, 0 };
+    if (edOn(P).contains(x, y)) return { Act::SchedOn, 0 };
+    if (edDn(edHour(P)).contains(x, y)) return { Act::SchedHourDn, 0 };
+    if (edUp(edHour(P)).contains(x, y)) return { Act::SchedHourUp, 0 };
+    if (edDn(edMin(P)).contains(x, y)) return { Act::SchedMinDn, 0 };
+    if (edUp(edMin(P)).contains(x, y)) return { Act::SchedMinUp, 0 };
+    if (edAct(P).contains(x, y)) return { Act::SchedAction, x < edAct(P).x + edAct(P).w / 2 ? 0 : 1 };
+    if (!m.sched[m.schedEdit].restart) {
+      if (edDn(edDur(P)).contains(x, y)) return { Act::SchedDurDn, 0 };
+      if (edUp(edDur(P)).contains(x, y)) return { Act::SchedDurUp, 0 };
+      for (int i = 0; i < 12; i++)
+        if (edKeyChar(P, i) != ' ' && edKey(P, i).contains(x, y)) return { Act::SchedKey, edKeyChar(P, i) };
+    }
+    return {};
+  }
   if (m.screen == Screen::Settings) {
     const bool P = m.portrait;
     if (sBack(P).contains(x, y)) return { Act::Back, 0 };
     if (sRestart(P).contains(x, y)) return { Act::Restart, 0 };
     if (sWifi(P).contains(x, y)) return { Act::WifiSetup, 0 };
-    for (int i = 0; i < TAB_COUNT; i++)
-      if (sTab(P, i).contains(x, y)) return { Act::Tab, i };
+    for (int i = 0; i < TAB_COUNT; i++) {
+      if (!P && (y < kRailTop || y >= kRailTop + kRailH)) break;  // outside the rail's window a scrolled tab is not there
+      if (sTab(P, i, P ? 0 : m.tabScroll).contains(x, y)) return { Act::Tab, i };
+    }
     if (!sCard(P).contains(x, y)) return {};
     if (m.tab == 0) {
       for (int i = 0; i < 3; i++) {
@@ -913,6 +1089,11 @@ Hit Ui::hit(const Model &m, int x, int y)
           return { Act::Saver, mins[rx / 36] };
         }
         return { Act::Saver, m.saverMin == 0 ? 10 : (m.saverMin == 10 ? 30 : 0) };  // a tap on the label steps to the next choice
+      }
+    } else if (m.tab == 4) {
+      for (int i = 0; i < SCHED_MAX; i++) {
+        if (schSwitch(P, i).contains(x, y)) return { Act::SchedToggle, i };
+        if (schRow(P, i).contains(x, y)) return { Act::SchedOpen, i };
       }
     } else if (m.tab == 3) {
       if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };

@@ -74,8 +74,14 @@ int main(int argc, char **argv)
   m = base; m.screen = Screen::Settings; m.pressed = { Act::MicGain, 40 }; m.micGain = 40; m.pttLatch = true;
   shot("settings", m);
   for (int pt = 0; pt < 2; pt++) {
-    for (int tab = 1; tab < 5; tab++) {
+    for (int tab = 1; tab < 6; tab++) {
       m = base; m.portrait = pt; m.screen = Screen::Settings; m.tab = tab; m.pttLatch = true; m.pttLock = true;
+      if (tab == 4) {
+        m.sched[0] = { true, false, 7, 30, "29332", 60 };
+        m.sched[1] = { true, true, 3, 0, "", 0 };
+        m.sched[2] = { false, false, 19, 5, "55555", 0 };
+        m.sched[4] = { true, false, 12, 0, "1999", 90 };
+      }
       snprintf(m.ssid, sizeof(m.ssid), "HomeNet-5G");
       m.eq[0] = 40; m.eq[1] = 50; m.eq[2] = 62; m.eq[3] = 80; m.eq[4] = 30; m.nowMs = 2300;
       char nm[40];
@@ -94,6 +100,18 @@ int main(int argc, char **argv)
       shot(nm, m);
     }
   }
+  // schedule editor (portrait only), a scrolled tab rail, and an empty list
+  m = base; m.portrait = true; m.screen = Screen::Settings; m.tab = 4; m.schedEdit = 0;
+  m.sched[0] = { true, false, 7, 30, "29332", 60 };
+  shot("p_sched_edit", m);
+  m.sched[0].restart = true; m.sched[0].node[0] = 0;
+  shot("p_sched_edit_restart", m);
+  m = base; m.screen = Screen::Settings; m.tab = 4; m.schedEdit = 0; m.sched[0] = { true, false, 7, 30, "29332", 60 };
+  shot("sched_edit", m);
+  m.sched[0].restart = true;
+  shot("sched_edit_restart", m);
+  m = base; m.screen = Screen::Settings; m.tab = 4; m.tabScroll = (int16_t)Ui::tabMaxScroll();
+  shot("settings_rail_scrolled", m);
   m = base; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
   shot("wifi_setup", m);
   m = base; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");

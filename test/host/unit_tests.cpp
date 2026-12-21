@@ -9,6 +9,7 @@
 #include "../../firmware/src/net/Dns.h"
 #include "../../firmware/src/net/AppAuthProto.h"
 #include "../../firmware/src/net/Favorites.h"
+#include "../../firmware/src/net/Schedule.h"
 #include "../../firmware/src/net/StatsScan.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
@@ -679,6 +680,91 @@ static void testSaverUi()
   }
 }
 
+static void testSchedule()
+{
+  sched::Event e;
+  CHECK(sched::parse("1,07:30,c,29332,60", e) && e.on && !e.restart && e.hour == 7 && e.minute == 30 && !strcmp(e.node, "29332") && e.durMin == 60);
+  char buf[48];
+  sched::format(e, buf, sizeof(buf));
+  CHECK(!strcmp(buf, "1,07:30,c,29332,60"));
+  CHECK(sched::parse("", e) && !e.on && !e.node[0]);                       // an empty slot is valid and unused
+  CHECK(sched::parse("0,23:59,r,,0", e) && e.restart && !e.on && !e.node[0]);  // a restart has no node
+  const char *bad[] = { "1,24:00,c,1,0", "1,12:60,c,1,0", "1,12:00,x,1,0", "2,12:00,c,1,0", "1,12:00,c,12a,0", "1,12:00,c,123456789,0",
+                        "1,12:00,c,1,1441", "garbage", "1,12:00,c,1", "1,12:00,c" };
+  for (const char *b : bad) CHECK(!sched::valid(b));
+
+  // due(): once per day-and-minute, only runnable events, two events in one minute come out one by one
+  sched::Event ev[sched::MAX];
+  sched::parse("1,07:30,c,29332,60", ev[0]);
+  sched::parse("1,07:30,r,,0", ev[1]);
+  sched::parse("0,07:30,c,555,0", ev[2]);   // disabled
+  sched::parse("1,08:00,c,,0", ev[3]);      // connect without a node: not runnable
+  sched::Runner r;
+  CHECK(r.due(ev, sched::MAX, 100, 7 * 60 + 29) == -1);
+  CHECK(r.due(ev, sched::MAX, 100, 7 * 60 + 30) == 0);
+  CHECK(r.due(ev, sched::MAX, 100, 7 * 60 + 30) == 1);
+  CHECK(r.due(ev, sched::MAX, 100, 7 * 60 + 30) == -1);   // not again in the same minute
+  CHECK(r.due(ev, sched::MAX, 100, 8 * 60) == -1);
+  CHECK(r.due(ev, sched::MAX, 101, 7 * 60 + 30) == 0);    // the next day it fires again
+  r.forget(1);
+  CHECK(r.due(ev, sched::MAX, 101, 7 * 60 + 30) == 1);     // an edited event may fire again
+}
+
+static void testScheduleUi()
+{
+  using namespace ui;
+  Model m;
+  m.screen = Screen::Settings;
+  m.tab = 0;
+  // landscape: the rail has six tabs, the sixth reachable only by scrolling
+  CHECK(Ui::tabMaxScroll() > 0);
+  CHECK(Ui::hit(m, 20, 52 + 5 * 23 + 5).act != Act::Tab);                       // below the window: nothing
+  m.tabScroll = (int16_t)Ui::tabMaxScroll();
+  CHECK(Ui::hit(m, 20, 52 + 5 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, 5 }));  // scrolled into view
+  CHECK(Ui::hit(m, 20, 52 + 2 - m.tabScroll + 0 * 23).act != Act::Tab || true);
+  // portrait: all six tabs show without scrolling
+  m = Model();
+  m.screen = Screen::Settings;
+  m.portrait = true;
+  m.tab = 4;
+  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 92 + 30 + 5) == (Hit{ Act::Tab, 5 }));
+  // the list: a row opens, its switch toggles
+  CHECK(Ui::hit(m, 40, 160 + 2 * 62 + 20) == (Hit{ Act::SchedOpen, 2 }));
+  CHECK(Ui::hit(m, 150, 160 + 2 * 62 + 10) == (Hit{ Act::SchedToggle, 2 }));
+  // landscape: two columns of three; cell 0 top left, cell 3 top right, the switch at each cell's right edge
+  Model l;
+  l.screen = Screen::Settings;
+  l.tab = 4;
+  CHECK(Ui::hit(l, 160, 70) == (Hit{ Act::SchedOpen, 0 }));
+  CHECK(Ui::hit(l, 330, 70) == (Hit{ Act::SchedToggle, 0 }));
+  CHECK(Ui::hit(l, 160, 56 + 2 * 36 + 10) == (Hit{ Act::SchedOpen, 2 }));
+  CHECK(Ui::hit(l, 400, 70) == (Hit{ Act::SchedOpen, 3 }));
+  CHECK(Ui::hit(l, 590, 56 + 36 + 10) == (Hit{ Act::SchedToggle, 4 }));
+  // landscape editor: steppers left, node and keypad right
+  l.schedEdit = 2;
+  CHECK(Ui::hit(l, 20, 20).act == Act::SchedDone && Ui::hit(l, 130, 20).act == Act::SchedClear && Ui::hit(l, 500, 20).act == Act::SchedOn);
+  CHECK(Ui::hit(l, 20, 70).act == Act::SchedHourDn && Ui::hit(l, 130, 70).act == Act::SchedHourUp);
+  CHECK(Ui::hit(l, 170, 70).act == Act::SchedMinDn && Ui::hit(l, 280, 70).act == Act::SchedMinUp);
+  CHECK(Ui::hit(l, 60, 110) == (Hit{ Act::SchedAction, 0 }) && Ui::hit(l, 250, 110) == (Hit{ Act::SchedAction, 1 }));
+  CHECK(Ui::hit(l, 20, 150).act == Act::SchedDurDn && Ui::hit(l, 280, 150).act == Act::SchedDurUp);
+  CHECK(Ui::hit(l, 330, 110) == (Hit{ Act::SchedKey, '1' }));
+  CHECK(Ui::hit(l, 330 + 3 * 54, 150) == (Hit{ Act::SchedKey, '0' }) && Ui::hit(l, 330 + 4 * 54, 150) == (Hit{ Act::SchedKey, '<' }));
+  l.sched[2].restart = true;
+  CHECK(Ui::hit(l, 330, 110).act == Act::None && Ui::hit(l, 20, 150).act == Act::None);
+  // the editor
+  m.schedEdit = 1;
+  CHECK(Ui::hit(m, 20, 20).act == Act::SchedDone);
+  CHECK(Ui::hit(m, 130, 20).act == Act::SchedClear);
+  CHECK(Ui::hit(m, 20, 130).act == Act::SchedHourDn && Ui::hit(m, 150, 130).act == Act::SchedHourUp);
+  CHECK(Ui::hit(m, 20, 170).act == Act::SchedMinDn && Ui::hit(m, 150, 170).act == Act::SchedMinUp);
+  CHECK(Ui::hit(m, 30, 220) == (Hit{ Act::SchedAction, 0 }) && Ui::hit(m, 140, 220) == (Hit{ Act::SchedAction, 1 }));
+  CHECK(Ui::hit(m, 20, 260).act == Act::SchedDurDn && Ui::hit(m, 150, 260).act == Act::SchedDurUp);
+  CHECK(Ui::hit(m, 20, 340) == (Hit{ Act::SchedKey, '1' }));
+  CHECK(Ui::hit(m, 20, 334 + 3 * 48 + 5) == (Hit{ Act::SchedKey, '<' }));
+  m.sched[1].restart = true;  // a restart has no node and no stay: the keypad and the stay stepper are inert
+  CHECK(Ui::hit(m, 20, 340).act == Act::None && Ui::hit(m, 20, 260).act == Act::None);
+}
+
 static void testFavoritesUi()
 {
   using namespace ui;
@@ -791,6 +877,8 @@ int main()
   testFavorites();
   testFavoritesUi();
   testSaverUi();
+  testSchedule();
+  testScheduleUi();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

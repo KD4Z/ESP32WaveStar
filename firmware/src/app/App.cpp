@@ -103,6 +103,7 @@ void App::applyAudioConfig()
   m_.saverMin = cfg_.saverMin;
   for (int i = 0; i < 5; i++) m_.eq[i] = cfg_.eq[i];
   audio_.setTxEq(cfg_.eq);
+  schedSync();
 }
 
 void App::startWifi(bool forcePortal)
@@ -232,6 +233,7 @@ void App::loop()
   updateOrientation(now);
   syncModel(now);
   serviceReconnect(now);
+  serviceSchedule(now);
   setBacklightFor(now);
   serviceNodeInfo(now);
   // The amplifier stays on while linked and while the screen is awake (on and not dimmed), so the first key beep after a
@@ -416,7 +418,7 @@ void App::syncModel(uint32_t now)
       if (tx_) stopTx();
       if (cfg_.keyBeeps) audio_.chime(false);
       m_.typed[0] = 0;
-      if (wantUp_ && cfg_.autoReconnect && snap_.endKind != (uint8_t)iax::EndKind::Kicked) {
+      if (wantUp_ && arOn() && snap_.endKind != (uint8_t)iax::EndKind::Kicked) {
         // the link dropped and nobody hung up: start the hold-off ladder. A refusal goes straight to the slow stage.
         bool refused = snap_.endKind == (uint8_t)iax::EndKind::Refused;
         snprintf(arNode_, sizeof(arNode_), "%s", lastNode_);
@@ -475,7 +477,7 @@ void App::syncModel(uint32_t now)
 
 void App::render(uint32_t now)
 {
-  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == 4);  // About is animated
+  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == 5);  // About is animated
   uint32_t interval = saver_ ? 1000 : (active ? 50 : 200);
   if (!dirty_ && now - lastRender_ < interval) return;
   dirty_ = false;
@@ -497,10 +499,6 @@ static constexpr int SAVER_BACKLIGHT = 2;  // backlight level while the screen s
 void App::setBacklightFor(uint32_t now)
 {
   if (!displayOn_) return;
-  if (!ntpStarted_ && WiFi.status() == WL_CONNECTED) {  // so the saver already knows the time when it first appears
-    configTzTime(cfg_.tz[0] ? cfg_.tz : "UTC0", "pool.ntp.org", "time.nist.gov");
-    ntpStarted_ = true;
-  }
   bool idle = cfg_.dimSeconds && now - lastActivity_ > cfg_.dimSeconds * 1000UL && m_.link != Link::Connected;
   // the saver counts idle time whether or not we are linked; any touch, button or talk key ends it
   bool saver = cfg_.saverMin && m_.screen != Screen::Boot && m_.screen != Screen::TouchTest && now - lastActivity_ > cfg_.saverMin * 60000UL;
@@ -522,6 +520,13 @@ void App::setBacklightFor(uint32_t now)
   }
 }
 
+void App::startNtp()
+{
+  if (ntpStarted_ || WiFi.status() != WL_CONNECTED) return;
+  configTzTime(cfg_.tz[0] ? cfg_.tz : "UTC0", "pool.ntp.org", "time.nist.gov");
+  ntpStarted_ = true;
+}
+
 // What the saver shows: the text moves every 15 s; the clock needs NTP (started once Wi-Fi is up) and the configured zone.
 void App::updateSaverModel(uint32_t now)
 {
@@ -530,7 +535,7 @@ void App::updateSaverModel(uint32_t now)
     m_.saverSlot = slot;
     dirty_ = true;
   }
-  m_.reconnecting = arActive_ && cfg_.autoReconnect && m_.link != Link::Connected;
+  m_.reconnecting = arActive_ && arOn() && m_.link != Link::Connected;
   char clk[8] = "";
   time_t t = time(nullptr);
   if (t > 1700000000) {  // before the first sync the clock reads 1970
@@ -626,9 +631,12 @@ void App::handleTouch(uint32_t now)
     gearArmed_ = down_.act == Act::OpenSettings;
     dirty_ = true;
     // the gear acts on release, and so do the list's rows (a drag scrolls them); the digit display waits for a long press
-    if (down_.act != Act::None && down_.act != Act::OpenSettings && down_.act != Act::FavPick && down_.act != Act::FavClose &&
-        down_.act != Act::Field)
-      onAction(down_, false);
+    scrollMoved_ = false;
+    scrollLastY_ = y;
+    repeatMs_ = now + 450;  // the editor's steppers repeat after this
+    const bool onRelease = down_.act == Act::OpenSettings || down_.act == Act::FavPick || down_.act == Act::FavClose || down_.act == Act::Field ||
+                           down_.act == Act::SchedOpen || down_.act == Act::SchedToggle || (down_.act == Act::Tab && !m_.portrait);
+    if (down_.act != Act::None && !onRelease) onAction(down_, false);
   } else if (down && touching_ && !swallow_) {
     tcx_ = x;
     tcy_ = y;
@@ -651,6 +659,19 @@ void App::handleTouch(uint32_t now)
       m_.pressed = {};
       dirty_ = true;
     }
+    if (down_.act == Act::Tab && !m_.portrait) {  // the tab rail scrolls under a finger that moves; a tap that stays put picks on release
+      if (abs(y - ty0_) > 8) scrollMoved_ = true;
+      if (scrollMoved_) {
+        m_.tabScroll = (int16_t)constrain(m_.tabScroll - (y - scrollLastY_), 0, Ui::tabMaxScroll());
+        m_.pressed = {};
+        dirty_ = true;
+      }
+      scrollLastY_ = y;
+    }
+    if (down_.act >= Act::SchedHourDn && down_.act <= Act::SchedDurUp && (int32_t)(now - repeatMs_) >= 0 && Ui::hit(m_, x, y) == down_) {
+      repeatMs_ = now + 110;
+      onAction(down_, false);
+    }
     Hit d = Ui::drag(m_, down_, x, y);
     if (d.act != Act::None) onAction(d, true);
     if (down_.act == Act::Backspace && !bsClearDone_ && now - touchDownMs_ > KEY_BS_CLEAR_MS) {
@@ -663,6 +684,9 @@ void App::handleTouch(uint32_t now)
     if (!swallow_) {
       const bool wasFav = m_.favOpen;
       if (wasFav && !favMoved_ && (down_.act == Act::FavPick || down_.act == Act::FavClose)) onAction(down_, false);
+      if ((down_.act == Act::SchedOpen || down_.act == Act::SchedToggle || (down_.act == Act::Tab && !m_.portrait)) && !scrollMoved_ &&
+          Ui::hit(m_, tcx_, tcy_) == down_)
+        onAction(down_, false);
       if (down_.act == Act::Ptt && !cfg_.pttLatch) pttUp();
       if (down_.act == Act::OpenSettings && gearArmed_) {
         onAction(down_, false);  // lifted on the gear: open (sliding off cancels)
@@ -713,6 +737,7 @@ void App::onAction(const Hit &h, bool fromDrag)
       if (m_.screen == Screen::WifiSetup) closePortal();
       else {
         m_.screen = Screen::Main;
+        m_.schedEdit = -1;
         cfg_.brightness = m_.brightness;
         cfg_.save();
       }
@@ -737,6 +762,60 @@ void App::onAction(const Hit &h, bool fromDrag)
       cfg_.pttLatch = m_.pttLatch = !m_.pttLatch;
       cfgDirty_ = true;
       break;
+    case Act::SchedOpen:
+      if (h.arg >= 0 && h.arg < ui::SCHED_MAX) m_.schedEdit = (int8_t)h.arg;
+      break;
+    case Act::SchedToggle:
+    case Act::SchedOn: {
+      int i = h.act == Act::SchedOn ? m_.schedEdit : h.arg;
+      if (i >= 0 && i < ui::SCHED_MAX) {
+        m_.sched[i].on = !m_.sched[i].on;
+        schedSaveRow(i);
+      }
+      break;
+    }
+    case Act::SchedDone: m_.schedEdit = -1; break;
+    case Act::SchedClear:
+      if (m_.schedEdit >= 0) {
+        m_.sched[m_.schedEdit] = ui::SchedRow();
+        schedSaveRow(m_.schedEdit);
+      }
+      break;
+    case Act::SchedHourDn: case Act::SchedHourUp: case Act::SchedMinDn: case Act::SchedMinUp:
+    case Act::SchedDurDn: case Act::SchedDurUp: case Act::SchedAction: case Act::SchedKey: {
+      int i = m_.schedEdit;
+      if (i < 0 || i >= ui::SCHED_MAX) break;
+      ui::SchedRow &r = m_.sched[i];
+      switch (h.act) {
+        case Act::SchedHourDn: r.hour = (uint8_t)((r.hour + 23) % 24); break;
+        case Act::SchedHourUp: r.hour = (uint8_t)((r.hour + 1) % 24); break;
+        case Act::SchedMinDn: r.minute = (uint8_t)((r.minute + 59) % 60); break;
+        case Act::SchedMinUp: r.minute = (uint8_t)((r.minute + 1) % 60); break;
+        case Act::SchedDurDn: case Act::SchedDurUp: {
+          int k = 0;  // the step at or just below the current value (the web page may have set an odd one)
+          for (int j = 0; j < ui::SCHED_DUR_COUNT; j++)
+            if (ui::SCHED_DURS[j] <= r.dur) k = j;
+          bool exact = ui::SCHED_DURS[k] == r.dur;
+          if (h.act == Act::SchedDurUp) k++;
+          else if (exact) k--;
+          r.dur = ui::SCHED_DURS[constrain(k, 0, ui::SCHED_DUR_COUNT - 1)];
+          break;
+        }
+        case Act::SchedAction: r.restart = h.arg == 1; break;
+        default: {  // SchedKey
+          size_t n = strlen(r.node);
+          if (h.arg == '<') {
+            if (n) r.node[n - 1] = 0;
+          } else if (n < 8) {
+            r.node[n] = (char)h.arg;
+            r.node[n + 1] = 0;
+          }
+          if (cfg_.keyBeeps) audio_.keyBeep((char)(h.arg == '<' ? '0' : h.arg));
+        }
+      }
+      schedSaveRow(i);
+      break;
+    }
     case Act::Tab: m_.tab = (uint8_t)constrain(h.arg, 0, ui::TAB_COUNT - 1); break;
     case Act::EqFlat:
       for (int i = 0; i < 5; i++) cfg_.eq[i] = m_.eq[i] = 50;
@@ -754,7 +833,7 @@ void App::onAction(const Hit &h, bool fromDrag)
     }
     case Act::AutoReconnect:
       cfg_.autoReconnect = m_.autoReconnect = !m_.autoReconnect;
-      if (!cfg_.autoReconnect) arActive_ = false;
+      if (!arOn()) arActive_ = false;
       cfgDirty_ = true;
       break;
     case Act::Saver:
@@ -814,12 +893,12 @@ void App::onKey(char c)
   if (cfg_.keyBeeps) audio_.keyBeep(c);
 }
 
-void App::userHangup() { wantUp_ = arActive_ = arTrying_ = false; }
+void App::userHangup() { wantUp_ = arActive_ = arTrying_ = false; schedPhase_ = SP_None; }  // a hang-up by hand also cancels a running scheduled stay
 
 // Hold-off ladder after a drop: 10 tries 5 s apart, then 10 tries 60 s apart, then one try every 10 minutes, until linked or cancelled.
 void App::serviceReconnect(uint32_t now)
 {
-  if (!arActive_ || !cfg_.autoReconnect) return;
+  if (!arActive_ || !arOn()) return;
   bool idle = m_.link == Link::Idle || m_.link == Link::Failed;
   if (!idle) {  // a try is in progress (or we are linked)
     if (arTrying_) arBusy_ = true;
@@ -849,6 +928,146 @@ void App::serviceReconnect(uint32_t now)
   arBusy_ = false;
   arNextMs_ = now;
   session_.connect(arNode_);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// scheduler
+// ---------------------------------------------------------------------------------------------------------------------------
+
+static_assert(ui::SCHED_MAX == sched::MAX, "the UI and the scheduler must agree on the number of events");
+
+// config text -> events and the rows the UI shows
+void App::schedSync()
+{
+  for (int i = 0; i < sched::MAX; i++) {
+    if (!sched::parse(cfg_.ev[i], sev_[i])) sev_[i] = sched::Event();
+    ui::SchedRow &r = m_.sched[i];
+    r.on = sev_[i].on;
+    r.restart = sev_[i].restart;
+    r.hour = sev_[i].hour;
+    r.minute = sev_[i].minute;
+    r.dur = sev_[i].durMin;
+    snprintf(r.node, sizeof(r.node), "%s", sev_[i].node);
+    srun_.forget(i);
+  }
+}
+
+// an edit on the device: row -> config text (saved with the other settings) and the live event
+void App::schedSaveRow(int i)
+{
+  const ui::SchedRow &r = m_.sched[i];
+  sched::Event e;
+  e.on = r.on;
+  e.restart = r.restart;
+  e.hour = r.hour;
+  e.minute = r.minute;
+  e.durMin = r.dur;
+  snprintf(e.node, sizeof(e.node), "%s", r.node);
+  bool unused = !e.on && !e.restart && !e.node[0] && !e.hour && !e.minute && !e.durMin;
+  if (unused) cfg_.ev[i][0] = 0;
+  else sched::format(e, cfg_.ev[i], sizeof(cfg_.ev[i]));
+  sev_[i] = e;
+  srun_.forget(i);
+  cfgDirty_ = true;
+  dirty_ = true;
+}
+
+void App::schedDial(uint32_t now)
+{
+  session_.connect(schedNode_);
+  schedPhase_ = SP_Running;
+  schedEndMs_ = schedDur_ ? now + (uint32_t)schedDur_ * 60000UL : 0;
+}
+
+// An event is due. A connect event leaves the current node (remembering it if we were linked), calls its own node and, after the
+// stay, drops it and goes back. Two events in a row keep the first one's memory: the "before" is what we had before any of them.
+void App::schedStart(int i, uint32_t now)
+{
+  const sched::Event &e = sev_[i];
+  if (tx_) stopTx();
+  if (e.restart) {
+    userHangup();
+    session_.disconnect();
+    toast("Scheduled restart");
+    pendingRestartAt_ = millis() + 800;  // give the hang-up a moment to leave
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    toast("Scheduled connect skipped: no Wi-Fi", 3000);
+    return;
+  }
+  bool had = schedPhase_ != SP_None ? schedHadLink_ : m_.link == Link::Connected;
+  char prior[12];
+  snprintf(prior, sizeof(prior), "%s", schedPhase_ != SP_None ? schedPrior_ : (m_.link == Link::Connected ? snap_.node : ""));
+  bool onNode = m_.link == Link::Connected && !strcmp(snap_.node, e.node);
+  bool busy = m_.link != Link::Idle && m_.link != Link::Failed;
+  userHangup();  // clears every redial and the old schedule state; the new state is set below
+  schedHadLink_ = had && prior[0];
+  snprintf(schedPrior_, sizeof(schedPrior_), "%s", prior);
+  snprintf(schedNode_, sizeof(schedNode_), "%s", e.node);
+  schedKeep_ = schedHadLink_ && !strcmp(prior, e.node);  // already on it before we began: nothing to drop or restore
+  schedDur_ = e.durMin;
+  char t[40];
+  snprintf(t, sizeof(t), "Scheduled: node %s", e.node);
+  toast(t, 3000);
+  if (onNode) {
+    wantUp_ = true;
+    schedPhase_ = SP_Running;
+    schedEndMs_ = schedDur_ ? now + (uint32_t)schedDur_ * 60000UL : 0;
+  } else if (busy) {
+    session_.disconnect();
+    schedPhase_ = SP_Dial;
+    schedWaitMs_ = now;
+  } else {
+    schedDial(now);
+  }
+}
+
+// The stay is over: drop the node, and if we were linked when the event began, call that node again.
+void App::schedEnd(uint32_t now)
+{
+  if (tx_) stopTx();
+  bool keep = schedKeep_;
+  arActive_ = arTrying_ = wantUp_ = false;
+  if (keep) {
+    schedPhase_ = SP_None;
+    return;
+  }
+  session_.disconnect();
+  schedPhase_ = schedHadLink_ ? SP_Return : SP_None;
+  schedWaitMs_ = now;
+  toast(schedHadLink_ ? "Scheduled stay over: going back" : "Scheduled stay over", 3000);
+}
+
+void App::serviceSchedule(uint32_t now)
+{
+  startNtp();
+  const bool idle = m_.link == Link::Idle || m_.link == Link::Failed;
+  switch (schedPhase_) {
+    case SP_Dial:  // waiting for the old link to close
+      if ((idle && now - schedWaitMs_ > 800) || now - schedWaitMs_ > 15000) schedDial(now);
+      break;
+    case SP_Running:
+      if (schedEndMs_ && (int32_t)(now - schedEndMs_) >= 0) schedEnd(now);
+      break;
+    case SP_Return:
+      if (idle && now - schedWaitMs_ > 800) {
+        schedPhase_ = SP_None;
+        if (WiFi.status() == WL_CONNECTED) session_.connect(schedPrior_);
+      } else if (now - schedWaitMs_ > 60000) {
+        schedPhase_ = SP_None;
+      }
+      break;
+    default: break;
+  }
+  if (now - schedTickMs_ < 1000) return;
+  schedTickMs_ = now;
+  time_t t = time(nullptr);
+  if (t < 1700000000) return;  // the clock is not set yet
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  int day = tmv.tm_year * 400 + tmv.tm_yday, minute = tmv.tm_hour * 60 + tmv.tm_min, i;
+  while ((i = srun_.due(sev_, sched::MAX, day, minute)) >= 0) schedStart(i, now);
 }
 
 void App::onConnectPressed()

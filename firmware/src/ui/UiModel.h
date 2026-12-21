@@ -18,6 +18,13 @@ enum class Act : uint8_t {
   Field,     // the digit display: a long press opens the favourites list
   FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
   FavClose,  // the list's close button, or a tap outside it
+  SchedOpen,    // Schedule tab (portrait): a row of the list opens its editor (arg = row); acts on release so a touch can still scroll
+  SchedToggle,  // the row's switch (arg = row)
+  SchedDone, SchedClear, SchedOn,                    // editor: close, empty the event, enable switch
+  SchedHourDn, SchedHourUp, SchedMinDn, SchedMinUp,  // editor steppers (held, they repeat)
+  SchedDurDn, SchedDurUp,
+  SchedAction,  // editor: arg 0 = connect, 1 = restart
+  SchedKey,     // editor keypad: a digit, or '<' for backspace
   Saver,     // the screen saver choice (arg = minutes: 0, 10 or 30)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
@@ -28,7 +35,17 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 5;
+constexpr int TAB_COUNT = 6;
+constexpr int SCHED_MAX = 6;  // = sched::MAX (checked in the app)
+// stay lengths the editor steps through, in minutes; 0 = unlimited
+constexpr uint16_t SCHED_DURS[] = { 0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440 };
+constexpr int SCHED_DUR_COUNT = sizeof(SCHED_DURS) / sizeof(SCHED_DURS[0]);
+struct SchedRow {
+  bool on = false, restart = false;
+  uint8_t hour = 0, minute = 0;
+  char node[12] = "";
+  uint16_t dur = 0;
+};
 constexpr int FAV_MAX = 16;  // = fav::MAX (checked in the app)
 struct FavRow {
   char node[12] = "", label[16] = "", server[24] = "", desc[40] = "", loc[24] = "";
@@ -57,12 +74,15 @@ struct Model {
   uint8_t volume = 60, micGain = 50, brightness = 80;
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
-  uint8_t tab = 0;            // Settings: 0 Levels, 1 Toggles, 2 Network, 3 Audio, 4 About
+  uint8_t tab = 0;            // Settings: 0 Levels, 1 Toggles, 2 Network, 3 Audio, 4 Schedule, 5 About
   uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser sliders
   char ssid[33] = "";         // Wi-Fi network we are on
   bool locked = false;        // screen lock: every touch but the lock button is ignored
   bool pttLock = false;       // lock the screen while transmitting in portrait
   bool autoReconnect = false; // redial the last node when the link drops
+  SchedRow sched[SCHED_MAX];
+  int8_t schedEdit = -1;      // Schedule tab, portrait: the event being edited, -1 = the list
+  int16_t tabScroll = 0;      // Settings, landscape: how far the tab rail is scrolled (px)
   uint8_t saverMin = 0;       // Settings: screen saver delay in minutes, 0 = off
   bool saver = false;         // the screen saver is showing
   bool reconnecting = false;  // saver text: waiting to redial

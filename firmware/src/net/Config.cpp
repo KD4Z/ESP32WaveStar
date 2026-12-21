@@ -2,6 +2,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include "AppAuthProto.h"
+#include "Schedule.h"
 
 namespace {
 
@@ -61,6 +62,12 @@ void fields(Config &c, Field *f, int &n)
   U8("imuRot", &c.imuRot, 0, 3);
   U8("saverMin", &c.saverMin, 0, 240);
   S("tz", c.tz, sizeof(c.tz));
+  S("ev1", c.ev[0], sizeof(c.ev[0]));
+  S("ev2", c.ev[1], sizeof(c.ev[1]));
+  S("ev3", c.ev[2], sizeof(c.ev[2]));
+  S("ev4", c.ev[3], sizeof(c.ev[3]));
+  S("ev5", c.ev[4], sizeof(c.ev[4]));
+  S("ev6", c.ev[5], sizeof(c.ev[5]));
   U16("dimSeconds", &c.dimSeconds, 0, 3600);
   S("hostname", c.hostname, sizeof(c.hostname));
   S("adminPass", c.adminPass, sizeof(c.adminPass), true);
@@ -215,6 +222,8 @@ bool Config::apply(const String &text, String &err)
   if (next.aslUser[0] && !appauth::validUser(next.aslUser)) { err = "portal callsign may only contain letters and digits"; return false; }
   if (next.clientId[0] && !appauth::validUuid(next.clientId)) { err = "clientId must be a UUID"; return false; }
   if (next.authMode == AUTH_WT && (!next.aslUser[0] || !next.aslPass[0])) { err = "Web Transceiver mode needs the AllStarLink portal callsign and password"; return false; }
+  for (int i = 0; i < 6; i++)
+    if (!sched::valid(next.ev[i])) { err = "schedule event " + String(i + 1) + " is not valid (on,HH:MM,c|r,node,minutes)"; return false; }
   if (next.jitterMax < next.jitterMin) { err = "jitterMax must not be below jitterMin"; return false; }
   if (next.registerAsl && (!next.node[0] || !next.nodePassword[0])) { err = "registration needs the node number and its password"; return false; }
   *this = next;
