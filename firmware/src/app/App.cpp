@@ -100,6 +100,7 @@ void App::applyAudioConfig()
   m_.keyBeeps = cfg_.keyBeeps;
   m_.pttLock = cfg_.pttLock;
   m_.autoReconnect = cfg_.autoReconnect;
+  m_.saverMin = cfg_.saverMin;
   for (int i = 0; i < 5; i++) m_.eq[i] = cfg_.eq[i];
   audio_.setTxEq(cfg_.eq);
 }
@@ -475,7 +476,7 @@ void App::syncModel(uint32_t now)
 void App::render(uint32_t now)
 {
   bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == 4);  // About is animated
-  uint32_t interval = active ? 50 : 200;
+  uint32_t interval = saver_ ? 1000 : (active ? 50 : 200);
   if (!dirty_ && now - lastRender_ < interval) return;
   dirty_ = false;
   lastRender_ = now;
@@ -491,13 +492,55 @@ void App::toast(const char *msg, uint32_t ms)
   dirty_ = true;
 }
 
+static constexpr int SAVER_BACKLIGHT = 2;  // backlight level while the screen saver shows (0 = off, 12 = the dim level)
+
 void App::setBacklightFor(uint32_t now)
 {
   if (!displayOn_) return;
+  if (!ntpStarted_ && WiFi.status() == WL_CONNECTED) {  // so the saver already knows the time when it first appears
+    configTzTime(cfg_.tz[0] ? cfg_.tz : "UTC0", "pool.ntp.org", "time.nist.gov");
+    ntpStarted_ = true;
+  }
   bool idle = cfg_.dimSeconds && now - lastActivity_ > cfg_.dimSeconds * 1000UL && m_.link != Link::Connected;
-  if (idle != dimmed_) {
+  // the saver counts idle time whether or not we are linked; any touch, button or talk key ends it
+  bool saver = cfg_.saverMin && m_.screen != Screen::Boot && m_.screen != Screen::TouchTest && now - lastActivity_ > cfg_.saverMin * 60000UL;
+  if (saver != saver_) {
+    saver_ = saver;
+    saverSince_ = now;
+    dirty_ = true;
+  }
+  if (saver_) {
+    idle = true;
+    updateSaverModel(now);
+  }
+  m_.saver = saver_;
+  // saver: as low as it goes while the text stays readable (SAVER_BACKLIGHT); dim: 12
+  if (idle != dimmed_ || (idle && saver_ != saverLit_)) {
     dimmed_ = idle;
-    display_.setBacklight(idle ? 12 : cfg_.brightness);
+    saverLit_ = saver_;
+    display_.setBacklight(idle ? (saver_ ? SAVER_BACKLIGHT : 12) : cfg_.brightness);
+  }
+}
+
+// What the saver shows: the text moves every 15 s; the clock needs NTP (started once Wi-Fi is up) and the configured zone.
+void App::updateSaverModel(uint32_t now)
+{
+  uint16_t slot = (uint16_t)((now - saverSince_) / 15000UL);
+  if (slot != m_.saverSlot) {
+    m_.saverSlot = slot;
+    dirty_ = true;
+  }
+  m_.reconnecting = arActive_ && cfg_.autoReconnect && m_.link != Link::Connected;
+  char clk[8] = "";
+  time_t t = time(nullptr);
+  if (t > 1700000000) {  // before the first sync the clock reads 1970
+    struct tm tmv;
+    localtime_r(&t, &tmv);
+    snprintf(clk, sizeof(clk), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+  }
+  if (strcmp(clk, m_.clock)) {
+    snprintf(m_.clock, sizeof(m_.clock), "%s", clk);
+    dirty_ = true;
   }
 }
 
@@ -568,6 +611,7 @@ void App::handleTouch(uint32_t now)
         display_.setBacklight(cfg_.brightness);
       }
       dimmed_ = false;
+      saver_ = m_.saver = false;
       display_.setBacklight(cfg_.brightness);
       dirty_ = true;
       return;
@@ -711,6 +755,10 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::AutoReconnect:
       cfg_.autoReconnect = m_.autoReconnect = !m_.autoReconnect;
       if (!cfg_.autoReconnect) arActive_ = false;
+      cfgDirty_ = true;
+      break;
+    case Act::Saver:
+      cfg_.saverMin = m_.saverMin = (uint8_t)h.arg;
       cfgDirty_ = true;
       break;
     case Act::PttLock:
@@ -1013,6 +1061,7 @@ bool App::applyConfig(const String &body, String &err)
   if (!cfg_.apply(body, err)) return false;
   cfg_.save();
   applyAudioConfig();
+  ntpStarted_ = false;  // the time zone may have changed
   display_.setBacklight(cfg_.brightness);
   registration::configChanged();
   dirty_ = true;

@@ -83,6 +83,17 @@ int main(int argc, char **argv)
       shot(nm, m);
     }
   }
+  for (int pt = 0; pt < 2; pt++) {  // screen saver: three link states, and the text in two other places
+    for (int k = 0; k < 3; k++) {
+      m = base; m.portrait = pt; m.saver = true; m.battPct = 82; m.charging = k == 2; snprintf(m.clock, sizeof(m.clock), "14:05");
+      m.saverSlot = (uint16_t)(k * 7);
+      if (k == 1) { m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "29332"); }
+      if (k == 2) { m.reconnecting = true; m.saverSlot = 3; }
+      char nm[40];
+      snprintf(nm, sizeof(nm), "%ssaver%d", pt ? "p_" : "", k);
+      shot(nm, m);
+    }
+  }
   m = base; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
   shot("wifi_setup", m);
   m = base; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");

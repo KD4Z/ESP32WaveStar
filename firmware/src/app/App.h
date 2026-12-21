@@ -75,6 +75,7 @@ class App : public web::Api {
   void toast(const char *msg, uint32_t ms = 1800);
   void showSignalAndBattery();
   void setBacklightFor(uint32_t now);
+  void updateSaverModel(uint32_t now);
   void openPortal();
   void closePortal();
   int wifiBars() const;
@@ -100,7 +101,7 @@ class App : public web::Api {
   uint16_t *fb_ = nullptr;
   ui::Model m_;
   bool portal_ = false, portalNeedsSave_ = false, portalSaved_ = false, servicesUp_ = false, dirty_ = true;
-  uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, lastWifiRetry_ = 0;
+  uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, lastWifiRetry_ = 0, saverSince_ = 0;
   // touch
   bool touching_ = false, swallow_ = false, gearArmed_ = false, needLift_ = true;
   int tx0_ = 0, ty0_ = 0, tcx_ = 0, tcy_ = 0;
@@ -117,7 +118,7 @@ class App : public web::Api {
   uint32_t touchDowns_ = 0, lastTouchXY_ = 0;  // diagnostics: shown in /api/status
   bool bsClearDone_ = false;
   // call state
-  bool muted_ = false, tx_ = false, autoLocked_ = false, lockKeep_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, cfgDirty_ = false;
+  bool muted_ = false, tx_ = false, autoLocked_ = false, lockKeep_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, saver_ = false, saverLit_ = false, ntpStarted_ = false, cfgDirty_ = false;
   uint32_t txStartMs_ = 0, mictestUntil_ = 0;
   int peakHold_ = 0; uint32_t peakAt_ = 0, clipAt_ = 0;  // TX meter peak hold and clip lamp
   ui::Link prevLink_ = ui::Link::Idle;

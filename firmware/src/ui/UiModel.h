@@ -18,6 +18,7 @@ enum class Act : uint8_t {
   Field,     // the digit display: a long press opens the favourites list
   FavPick,   // a row of the favourites list (arg = row); acts on release, so a drag can scroll instead
   FavClose,  // the list's close button, or a tap outside it
+  Saver,     // the screen saver choice (arg = minutes: 0, 10 or 30)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
 
@@ -62,6 +63,11 @@ struct Model {
   bool locked = false;        // screen lock: every touch but the lock button is ignored
   bool pttLock = false;       // lock the screen while transmitting in portrait
   bool autoReconnect = false; // redial the last node when the link drops
+  uint8_t saverMin = 0;       // Settings: screen saver delay in minutes, 0 = off
+  bool saver = false;         // the screen saver is showing
+  bool reconnecting = false;  // saver text: waiting to redial
+  uint16_t saverSlot = 0;     // saver: changes every 15 s, picks where the text sits
+  char clock[8] = "";         // saver: local time "HH:MM", empty until the clock is set
   int8_t wifiBars = -1;       // -1: not connected, 0..4
   int8_t battPct = -1;        // -1: unknown
   bool charging = false;

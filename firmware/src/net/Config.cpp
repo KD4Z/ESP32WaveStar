@@ -59,6 +59,8 @@ void fields(Config &c, Field *f, int &n)
   U8("brightness", &c.brightness, 5, 100);
   U8("orient", &c.orient, 0, 4);
   U8("imuRot", &c.imuRot, 0, 3);
+  U8("saverMin", &c.saverMin, 0, 240);
+  S("tz", c.tz, sizeof(c.tz));
   U16("dimSeconds", &c.dimSeconds, 0, 3600);
   S("hostname", c.hostname, sizeof(c.hostname));
   S("adminPass", c.adminPass, sizeof(c.adminPass), true);

@@ -663,6 +663,22 @@ static void testFavorites()
   CHECK(!fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"UNTERMINATED", n));
 }
 
+static void testSaverUi()
+{
+  using namespace ui;
+  Model m;
+  m.screen = Screen::Settings;
+  m.tab = 1;
+  for (int p = 0; p < 2; p++) {
+    m.portrait = p;
+    int sx = p ? 30 : 246, sy = p ? 382 : 131, lx = p ? 20 : 130, ly = p ? 356 : 134;  // selector origin; a point on the label
+    CHECK(Ui::hit(m, sx + 20, sy + 12) == (Hit{ Act::Saver, 0 }));
+    CHECK(Ui::hit(m, sx + 56, sy + 12) == (Hit{ Act::Saver, 10 }));
+    CHECK(Ui::hit(m, sx + 92, sy + 12) == (Hit{ Act::Saver, 30 }));
+    CHECK(Ui::hit(m, lx, ly) == (Hit{ Act::Saver, 10 }));  // label: steps Off -> 10
+  }
+}
+
 static void testFavoritesUi()
 {
   using namespace ui;
@@ -774,6 +790,7 @@ int main()
   testTouchMap();
   testFavorites();
   testFavoritesUi();
+  testSaverUi();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

@@ -222,6 +222,10 @@ Rect sMode(bool p) { return p ? Rect{ 8, 164, 156, 66 } : Rect{ 120, 56, 250, 34
 Rect sBeeps(bool p) { return p ? Rect{ 8, 234, 156, 34 } : Rect{ 120, 92, 250, 34 }; }
 Rect sPttLock(bool p) { return p ? Rect{ 8, 272, 156, 34 } : Rect{ 382, 56, 250, 34 }; }
 Rect sAutoRc(bool p) { return p ? Rect{ 8, 310, 156, 34 } : Rect{ 382, 92, 250, 34 }; }
+Rect sSaver(bool p) { return p ? Rect{ 8, 348, 156, 66 } : Rect{ 120, 128, 250, 34 }; }
+// the Off | 10 | 30 selector inside the row (36 px per segment)
+int sSaverX(bool p) { Rect r = sSaver(p); return p ? r.x + 22 : r.x + r.w - 124; }
+int sSaverY(bool p) { Rect r = sSaver(p); return p ? r.y + 34 : r.y + 3; }
 // Audio: five vertical sliders and a Flat button
 int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
 int eqTop(bool p) { return p ? 206 : 76; }
@@ -253,6 +257,10 @@ int micFromBar(int v) { return MIC_MIN + (v + 1) / 2; }
 void Ui::render(Canvas &c, const Model &m)
 {
   c.resetClip();
+  if (m.saver) {
+    renderSaver(c, m);
+    return;
+  }
   c.clear(BG);
   if (m.favOpen && !m.portrait && m.screen == Screen::Main) {
     renderFavorites(c, m);  // it covers nearly the whole frame: the main screen is not drawn under it (a redraw costs real time)
@@ -287,6 +295,60 @@ void Ui::render(Canvas &c, const Model &m)
       c.text(cw / 2, y + 31, fit, FONT_BODYB, TEXT, Align::Center);
     }
   }
+}
+
+// Black frame with a small block of text that hops to another place every 15 s (the app bumps saverSlot) so no pixel stays lit.
+void Ui::renderSaver(Canvas &c, const Model &m)
+{
+  c.clear(hex(0x000000));
+  const int cw = c.width(), ch = c.height();
+  char l1[40], l1b[24] = "", bat[32], tm[8];
+  if (m.link == Link::Connected) snprintf(l1, sizeof(l1), "Connected to node %s", m.node);
+  else if (m.reconnecting) snprintf(l1, sizeof(l1), "Reconnecting");
+  else if (m.link == Link::Idle || m.link == Link::Failed) snprintf(l1, sizeof(l1), "Idle");
+  else snprintf(l1, sizeof(l1), "Connecting");
+  if (Canvas::textWidth(l1, FONT_BODYB) > cw - 12) {  // narrow frame: break before "node"
+    if (char *p = strstr(l1, "node ")) {
+      snprintf(l1b, sizeof(l1b), "%s", p);
+      *p = 0;
+      while (p > l1 && p[-1] == ' ') *--p = 0;
+    }
+  }
+  snprintf(tm, sizeof(tm), "%s", m.clock[0] ? m.clock : "--:--");
+  if (m.battPct >= 0) snprintf(bat, sizeof(bat), "Battery %d%%%s", m.battPct, m.charging ? " (charging)" : "");
+  else snprintf(bat, sizeof(bat), "Battery --");
+  const char *l4 = "Tap to resume";
+
+  const Font &f1 = FONT_BODYB, &f2 = FONT_TITLE, &f3 = FONT_BODY, &f4 = FONT_SMALL;
+  const int gap = 6;
+  int bw = Canvas::textWidth(l1, f1), bh = f1.height + f2.height + f3.height + f4.height + gap * 3;
+  int t;
+  if ((t = Canvas::textWidth(l1b, f1)) > bw) bw = t;
+  if (l1b[0]) bh += f1.height;
+  if ((t = Canvas::textWidth(tm, f2)) > bw) bw = t;
+  if ((t = Canvas::textWidth(bat, f3)) > bw) bw = t;
+  if ((t = Canvas::textWidth(l4, f4)) > bw) bw = t;
+  if (bw > cw) bw = cw;
+  // a pseudo-random spot per slot, kept inside the frame
+  uint32_t h = (uint32_t)(m.saverSlot + 1) * 2654435761u;
+  h ^= h >> 15;
+  h *= 2246822519u;
+  h ^= h >> 13;
+  int rx = cw - bw > 0 ? cw - bw : 0, ry = ch - bh > 0 ? ch - bh : 0;
+  int x = (int)((h & 0xFFFF) % (uint32_t)(rx + 1)), y = (int)((h >> 16) % (uint32_t)(ry + 1));
+  int cx = x + bw / 2;
+  c.text(cx, y, l1, f1, m.link == Link::Connected ? TEAL : DIM, Align::Center);
+  y += f1.height;
+  if (l1b[0]) {
+    c.text(cx, y, l1b, f1, TEAL, Align::Center);
+    y += f1.height;
+  }
+  y += gap;
+  c.text(cx, y, tm, f2, TEXT, Align::Center);
+  y += f2.height + gap;
+  c.text(cx, y, bat, f3, DIM, Align::Center);
+  y += f3.height + gap;
+  c.text(cx, y, l4, f4, FAINT, Align::Center);
 }
 
 void Ui::renderBoot(Canvas &c, const Model &m)
@@ -693,6 +755,15 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       Rect ar = sAutoRc(P);
       c.text(ar.x + (P ? 12 : 8), ar.y + 8, P ? "Reconnect" : "Auto Reconnect", FONT_BODY, TEXT);
       sw(c, ar.x + ar.w - 56, ar.y + 5, m.autoReconnect);
+      Rect sv = sSaver(P);
+      c.text(sv.x + (P ? 12 : 8), sv.y + 8, "Screen Saver", FONT_BODY, TEXT);
+      {
+        int sx = sSaverX(P), sy = sSaverY(P), on = m.saverMin == 10 ? 1 : (m.saverMin == 30 ? 2 : 0);
+        static const char *const lab[3] = { "Off", "10", "30" };
+        c.fillRoundRect(sx, sy, 112, 28, 14, EDGE);
+        c.fillRoundRect(sx + 2 + on * 36, sy + 2, 36, 24, 12, TEAL_D);
+        for (int i = 0; i < 3; i++) c.text(sx + 20 + i * 36, sy + 6, lab[i], FONT_SMALL, i == on ? TEXT : DIM, Align::Center);
+      }
       break;
     }
     case 2: {  // Network
@@ -835,6 +906,14 @@ Hit Ui::hit(const Model &m, int x, int y)
       if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
       if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
       if (sAutoRc(P).contains(x, y)) return { Act::AutoReconnect, 0 };
+      if (sSaver(P).contains(x, y)) {
+        int rx = x - sSaverX(P) - 2;
+        if (rx >= 0 && rx < 108 && y >= sSaverY(P)) {
+          static const int mins[3] = { 0, 10, 30 };
+          return { Act::Saver, mins[rx / 36] };
+        }
+        return { Act::Saver, m.saverMin == 0 ? 10 : (m.saverMin == 10 ? 30 : 0) };  // a tap on the label steps to the next choice
+      }
     } else if (m.tab == 3) {
       if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };
       for (int i = 0; i < 5; i++)
