@@ -2,7 +2,7 @@
 """Build number book-keeping for build.sh. State lives in version.json (major.minor.build + time of the last build).
 
   version.py next          print the version the next build will carry, e.g. 1.1.101 (changes nothing)
-  version.py commit        record that build: build += 1, built = now (build.sh calls it after a successful compile)
+  version.py bump          allocate the next build number: build += 1, built = now; print it (build.sh calls it before it compiles, so a failed build still used its number)
 
 major and minor are edited by hand in version.json."""
 import json, os, sys, time
@@ -20,7 +20,7 @@ def main():
     v = load()
     if cmd == "next":
         print(f"{v['major']}.{v['minor']}.{v['build'] + 1}")
-    elif cmd == "commit":
+    elif cmd == "bump":
         v["build"] += 1
         v["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
         tmp = PATH + ".tmp"
@@ -28,7 +28,7 @@ def main():
             json.dump(v, f, indent=2)
             f.write("\n")
         os.replace(tmp, PATH)
-        print(f"Build:   {v['major']}.{v['minor']}.{v['build']}  ({v['built']})")
+        print(f"{v['major']}.{v['minor']}.{v['build']}")
     else:
         sys.exit(__doc__)
 
