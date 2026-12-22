@@ -1150,9 +1150,9 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       snprintf(vals[0], sizeof(vals[0]), "%s", m.ssid[0] ? m.ssid : "not connected");
       snprintf(vals[1], sizeof(vals[1]), "%s", m.host[0] ? m.host : "espwavestar.local");
       snprintf(vals[2], sizeof(vals[2]), "%s", m.ip[0] ? m.ip : "-");
-      snprintf(vals[3], sizeof(vals[3]), "v%s", m.version);
-      char built[24];
-      snprintf(built, sizeof(built), "%s", m.built);
+      snprintf(vals[3], sizeof(vals[3]), "v%s", m.buildNum[0] ? m.buildNum : m.version);
+      char built[56];  // the git string and the compile date, small, beside (landscape) or under (portrait) the build number
+      snprintf(built, sizeof(built), "%s  %s", m.version, m.built);
       for (int i = 0; i < 4; i++) {
         char fit[40];
         if (P) {
@@ -1160,12 +1160,15 @@ void Ui::renderSettings(Canvas &c, const Model &m)
           const Font &vf = Canvas::textWidth(vals[i], FONT_BODY) <= cd.w - 24 ? FONT_BODY : FONT_SMALL;  // a long host name shrinks
           ellipsize(fit, sizeof(fit), vals[i], vf, cd.w - 24);
           c.text(cd.x + 12, cd.y + (&vf == &FONT_BODY ? 30 : 32) + i * 50, fit, vf, TEAL);
-          if (i == 3 && built[0]) c.text(cd.x + 12, cd.y + 54 + i * 50, built, FONT_SMALL, DIM);  // the compile date under the version
+          if (i == 3) {
+            c.text(cd.x + 12, cd.y + 54 + i * 50, m.version, FONT_SMALL, DIM);
+            c.text(cd.x + 12, cd.y + 70 + i * 50, m.built, FONT_SMALL, DIM);
+          }
         } else {
           c.text(cd.x + 14, cd.y + 12 + i * 25, labels[i], FONT_SMALL, DIM);
           ellipsize(fit, sizeof(fit), vals[i], FONT_BODY, cd.w - 160);
           c.text(cd.x + 140, cd.y + 8 + i * 25, fit, FONT_BODY, TEAL);
-          if (i == 3 && built[0]) c.text(cd.x + 140 + Canvas::textWidth(fit, FONT_BODY) + 12, cd.y + 12 + i * 25, built, FONT_SMALL, DIM);
+          if (i == 3) c.text(cd.x + 140 + Canvas::textWidth(fit, FONT_BODY) + 12, cd.y + 12 + i * 25, built, FONT_SMALL, DIM);
         }
       }
       break;

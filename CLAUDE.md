@@ -7,6 +7,7 @@ Read `docs/ARCHITECTURE.md` first; `docs/REQUIREMENTS.md` says what is done and 
 ```bash
 test/run_all.sh        # host tests: unit, IAX2 client vs. tools/mock_asl_hub.py, UI render. Run after touching dsp/, iax/, gfx/, ui/, net/Dns.h, net/Favorites.h, net/Schedule.h
 ./build.sh             # compile the firmware (arduino-cli, esp32:esp32@3.3.12); ./build.sh /dev/ttyACM0 flashes and REPLACES the board's firmware
+# a plain ./build.sh bumps the build number in version.json (edit major and minor there by hand); flashing does not
 python3 tools/gen_fonts.py   # regenerate firmware/src/gfx/FontData.cpp (do not edit it by hand)
 ```
 

@@ -113,6 +113,7 @@ struct Model {
   char host[32] = "";
   char apName[33] = "";       // WifiSetup: the network the board opens
   char version[24] = "";      // git describe, with "-dirty" when built from uncommitted changes
+  char buildNum[12] = "";     // major.minor.build from version.json
   char built[20] = "";        // compile date and time
   bool favOpen = false;       // the favourites list is showing over the keypad
   uint8_t favCount = 0;

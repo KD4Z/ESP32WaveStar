@@ -17,6 +17,9 @@
 #ifndef FW_BUILD_DATE
 #define FW_BUILD_DATE __DATE__ " " __TIME__
 #endif
+#ifndef FW_BUILD_NUM
+#define FW_BUILD_NUM "0.0.0"
+#endif
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
 #endif
@@ -58,6 +61,7 @@ void App::setup()
   m_.screen = Screen::Boot;
   snprintf(m_.version, sizeof(m_.version), "%s", FW_VERSION);
   snprintf(m_.built, sizeof(m_.built), "%s", FW_BUILD_DATE);
+  snprintf(m_.buildNum, sizeof(m_.buildNum), "%s", FW_BUILD_NUM);
   snprintf(m_.status, sizeof(m_.status), "Starting\u2026");
   render(millis());
   display_.setBacklight(cfg_.brightness);
@@ -1679,6 +1683,7 @@ String App::statusText()
   kv("psram", String(ESP.getFreePsram()));
   kv("uptime", String(millis() / 1000));
   kv("version", FW_VERSION);
+  kv("build", FW_BUILD_NUM);
   kv("built", FW_BUILD_DATE);
   return o;
 }
