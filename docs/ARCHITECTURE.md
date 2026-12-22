@@ -84,7 +84,15 @@ editor laid out for each. The Settings tab rail scrolls in landscape.
 `net/Macros.h` (portable) holds up to 16 macros (description and DTMF digits, 20 characters each) as text lines `description<TAB>digits` (NVS key `mac`, and `/api/macros`)
 and a `Sender` that paces digits one per 180 ms (the IAX client ends a tone when the next begins, so digits cannot go out back to back). A long press on the digit
 display opens the macro chooser while linked and the favourites while not; both are landscape-only panels and the app turns the screen for as long as they or the
-macro editor are open. Settings tab order: Levels, Audio, Macros, Toggles, Scheduler, Network, About (`ui::TAB_*`).
+macro editor are open. Settings tab order: Levels, Mic Mode, TX Equalizer, Macros, Toggles, Scheduler, Network, Update, About (`ui::TAB_*`).
+
+## Self-update
+
+`net/Release.h` (portable, host-tested) reads a GitHub or Gitea release list (same fields in both), orders versions and picks the image of this board
+(`espwavestar-<BOARD_ID>-<version>.bin`). `net/Updater.cpp` does the transfers: `fetch` (list) and `install` (stream into the spare OTA slot with
+`Update`, redirects followed, TLS in PSRAM via `Https.h`, magic byte and size checked, the image verified by `Update.end`). `App::command` `updcheck` / `update` drive them;
+the install only sets a flag and `App::serviceUpdate` runs it from the loop, drawing the update splash. A release carries `<image>.sha256` next to each image (`build.sh` writes both to `build/release/`): the board fetches it first, hashes the download as it is written
+(mbedTLS SHA-256) and calls `Update.abort()` on a mismatch, before `Update.end()` makes the new image bootable. A release without the file is refused unless `updUnsigned` is set. Setting: `updUrl` (the releases API URL), `updPre`. The Settings > Update tab does the same on the device: Check, step through the newest release and the four before it (`ui::UPD_MAX`), then Install or Roll back (an older tag); the web page lists every release.
 
 ## Adding things
 

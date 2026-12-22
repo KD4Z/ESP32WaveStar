@@ -41,6 +41,9 @@ struct Config {
   char tz[40] = "EST5EDT,M3.2.0,M11.1.0";  // POSIX time zone for the clocks (saver, schedule); "UTC0" was the first default and is read as unset
   uint16_t dimSeconds = 120;     // dim the screen after this long without touch (0 = never)
   char hostname[32] = "";        // mDNS / Wi-Fi name; empty = espwavestar-<mac>
+  char updUrl[160] = "https://api.github.com/repos/kd4z/ESPWaveStar/releases";       // release list to update from: https://api.github.com/repos/<owner>/<repo>/releases or http://<gitea>/api/v1/repos/<owner>/<repo>/releases
+  bool updUnsigned = false;      // install a release that has no .sha256 file (an older release); a file that is there must always match
+  bool updPre = false;           // offer prereleases as the newest version
   char adminPass[32] = "";       // HTTP basic-auth password for the web page ("admin"); empty = open
 
   void load();

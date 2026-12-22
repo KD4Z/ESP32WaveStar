@@ -14,6 +14,7 @@
 #include "../../firmware/src/net/Macros.h"
 #include "../../firmware/src/net/WifiCreds.h"
 #include "../../firmware/src/net/StatsScan.h"
+#include "../../firmware/src/net/Release.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
 #include "../../firmware/src/hw/TouchMap.h"
@@ -727,7 +728,7 @@ static void testScheduleUi()
   CHECK(Ui::tabMaxScroll() > 0);
   CHECK(Ui::hit(m, 20, 52 + 5 * 23 + 5).act != Act::Tab);                       // below the window: nothing
   m.tabScroll = (int16_t)Ui::tabMaxScroll();
-  CHECK(Ui::hit(m, 20, 52 + 7 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, TAB_ABOUT }));  // scrolled into view
+  CHECK(Ui::hit(m, 20, 52 + TAB_ABOUT * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, TAB_ABOUT }));  // scrolled into view
   CHECK(Ui::hit(m, 20, 52 + 2 - m.tabScroll + 0 * 23).act != Act::Tab || true);
   // portrait: all eight tabs show without scrolling, three to a row
   m = Model();
@@ -737,6 +738,28 @@ static void testScheduleUi()
   CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 84 + 24 + 5) == (Hit{ Act::Tab, TAB_SCHEDULE }));
   CHECK(Ui::hit(m, 8 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_NETWORK }));
   CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_MIC }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_AUDIO }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_UPDATE }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_ABOUT }));
+  {  // the Update tab: Check always, Install only once a newer release is known
+    for (int pt = 0; pt < 2; pt++) {
+      Model u;
+      u.screen = Screen::Settings;
+      u.portrait = pt;
+      u.tab = TAB_UPDATE;
+      int cx = pt ? 80 : 200, cy = pt ? 345 : 140, ix = pt ? 80 : 400, iy = pt ? 390 : 140;
+      CHECK(Ui::hit(u, cx, cy) == (Hit{ Act::UpdCheck, 0 }));
+      CHECK(Ui::hit(u, ix, iy).act == Act::None);  // nothing to install yet
+      u.updState = 2; u.updCount = 3; u.updSel = 1;
+      u.updRel[0] = 1; u.updRel[1] = 0; u.updRel[2] = -1;
+      CHECK(Ui::hit(u, ix, iy).act == Act::None);  // the selected release is the running one
+      int ox = pt ? 40 : 460, oy = pt ? 300 : 70, nx = pt ? 120 : 505;
+      CHECK(Ui::hit(u, ox, oy) == (Hit{ Act::UpdOlder, 0 }) && Ui::hit(u, nx, oy) == (Hit{ Act::UpdNewer, 0 }));
+      u.updSel = 2;  // the oldest: nothing further back, and an older release installs (a roll back)
+      CHECK(Ui::hit(u, ox, oy).act == Act::None && Ui::hit(u, nx, oy).act == Act::UpdNewer);
+      CHECK(Ui::hit(u, ix, iy) == (Hit{ Act::UpdInstall, 0 }));
+      u.updSel = 0;
+      CHECK(Ui::hit(u, nx, oy).act == Act::None && Ui::hit(u, ix, iy) == (Hit{ Act::UpdInstall, 0 }));
+    }
+  }
   // the list: a row opens, its switch toggles
   CHECK(Ui::hit(m, 40, 160 + 2 * 62 + 20) == (Hit{ Act::SchedOpen, 2 }));
   CHECK(Ui::hit(m, 150, 160 + 2 * 62 + 10) == (Hit{ Act::SchedToggle, 2 }));
@@ -1104,6 +1127,80 @@ static void testMicUi()
   CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_ABOUT == TAB_COUNT - 1);
 }
 
+static void testRelease()
+{
+  using namespace rel;
+  CHECK(parseVer("1.1.104").ok && parseVer("v1.1.104").v[2] == 104);
+  CHECK(parseVer("1.2").ok && parseVer("1.2").v[2] == 0);
+  CHECK(parseVer("2.0.1-rc1").ok && parseVer("2.0.1-rc1").v[0] == 2);
+  CHECK(!parseVer("").ok && !parseVer("latest").ok && !parseVer("v").ok && !parseVer("1..2").ok && !parseVer(nullptr).ok);
+  CHECK(cmp(parseVer("1.1.9"), parseVer("1.1.10")) < 0);  // numbers, not text
+  CHECK(cmp(parseVer("1.2.0"), parseVer("1.1.999")) > 0);
+  CHECK(cmp(parseVer("v2.0.0"), parseVer("2.0")) == 0);
+
+  // a Gitea-shaped reply: extra fields, long notes with escapes and brackets, an unrelated asset, a draft, a prerelease
+  std::string j = R"([
+ {"id":3,"tag_name":"v1.1.105","name":"Three","draft":false,"prerelease":false,"body":"notes \"quoted\" ] } [ { \u00e9","author":{"login":"x","assets":[1,2]},
+  "assets":[{"id":1,"name":"espwavestar-ws349-1.1.105.bin","size":1594128,"download_count":0,"browser_download_url":"http://h:3000/kd4z/E/releases/download/v1.1.105/espwavestar-ws349-1.1.105.bin"},
+            {"name":"notes.txt","size":10,"browser_download_url":"http://h/n.txt"}]},
+ {"tag_name":"v1.1.104","name":"Two","draft":false,"prerelease":false,"assets":[{"name":"espwavestar-ws349-1.1.104.bin","size":5,"browser_download_url":"https://x/y.bin"}]},
+ {"tag_name":"v1.2.0-beta","name":"Beta","draft":false,"prerelease":true,"assets":[{"name":"espwavestar-ws349-1.2.0.bin","size":5,"browser_download_url":"https://x/b.bin"}]},
+ {"tag_name":"v9.9.9","draft":true,"prerelease":false,"assets":[{"name":"espwavestar-ws349-9.9.9.bin","size":5,"browser_download_url":"https://x/d.bin"}]},
+ {"tag_name":"v3.0.0","name":"Other board","draft":false,"prerelease":false,"assets":[{"name":"espwavestar-amoled216-3.0.0.bin","size":5,"browser_download_url":"https://x/o.bin"}]},
+ {"tag_name":"v0.9.0","name":"No assets","draft":false,"prerelease":false,"assets":null}
+])";
+  std::vector<Release> all;
+  CHECK(parse(j, all));
+  CHECK(all.size() == 5);  // the draft is dropped
+  CHECK(all.size() >= 1 && all[0].tag == "v1.1.105" && all[0].assets.size() == 2 && all[0].assets[0].size == 1594128);
+  CHECK(all.size() >= 1 && all[0].assets[0].url.find("espwavestar-ws349-1.1.105.bin") != std::string::npos);
+  CHECK(all.size() >= 3 && all[2].prerelease);
+  const Release *n = newest(all, false);
+  CHECK(n && n->tag == "v1.1.105");  // the other board's 3.0.0 and the draft do not count
+  n = newest(all, true);
+  CHECK(n && n->tag == "v1.2.0-beta");
+  CHECK(!newest(all, false, "nosuchboard"));
+  CHECK(pickAsset(all[0]) && pickAsset(all[0])->name == "espwavestar-ws349-1.1.105.bin");
+  CHECK(!pickAsset(all[3]) && !pickAsset(all[4]));
+
+  // checksum files: `sha256sum` output, bare hash, upper case; anything else is refused
+  {
+    uint8_t h[32];
+    const char *good = "ae24d565bf2d88005964832b091eb8fa2c1234860e22dfe4c105fd83d1fd84fe  espwavestar-ws349-1.1.107.bin\n";
+    CHECK(parseSha256(good, strlen(good), h) && h[0] == 0xae && h[1] == 0x24 && h[31] == 0xfe);
+    CHECK(parseSha256(good, 64, h));  // just the hash, no newline
+    std::string up = std::string(good).substr(0, 64);
+    for (char &c : up) c = (char)toupper((unsigned char)c);
+    CHECK(parseSha256(up.c_str(), up.size(), h) && h[0] == 0xae);
+    CHECK(parseSha256("\n  ae24d565bf2d88005964832b091eb8fa2c1234860e22dfe4c105fd83d1fd84fe *x.bin", 76 + 6, h));
+    CHECK(!parseSha256(good, 63, h) && !parseSha256("", 0, h) && !parseSha256("<html>", 6, h));
+    std::string bad = std::string(good); bad[10] = 'g';
+    CHECK(!parseSha256(bad.c_str(), bad.size(), h));
+    std::string longer = std::string(good).substr(0, 64) + "0 file";  // 65 hex digits: not a SHA-256
+    CHECK(!parseSha256(longer.c_str(), longer.size(), h));
+    Release r;
+    r.assets.push_back({ "espwavestar-ws349-1.1.107.bin", "http://h/a.bin", 5 });
+    CHECK(!pickSum(r, r.assets[0]));
+    r.assets.push_back({ "espwavestar-ws349-1.1.107.bin.sha256", "http://h/a.sha256", 90 });
+    CHECK(pickSum(r, r.assets[0]) && pickSum(r, r.assets[0])->url == "http://h/a.sha256");
+    CHECK(!pickSum(r, Asset{ "espwavestar-ws349-1.1.106.bin", "", 0 }));  // another image's sum does not count
+  }
+
+  // not a release list
+  CHECK(parse(std::string("[]"), all) && all.empty());
+  CHECK(!parse(std::string("{\"message\":\"Not Found\"}"), all));
+  CHECK(!parse(std::string("<html>sign in</html>"), all));
+  CHECK(!parse(std::string(""), all));
+  CHECK(!parse(j.substr(0, j.size() / 2), all) && all.empty());  // cut off
+  for (size_t cut = 0; cut < j.size(); cut += 37) parse(j.substr(0, cut), all);  // never crashes on a truncated reply
+
+  CHECK(rebaseUrl("http://192.168.111.220:3000/api/v1/repos/k/E/releases", "http://ham-11.ts.net:3000/k/E/releases/download/v1/a.bin") == "http://192.168.111.220:3000/k/E/releases/download/v1/a.bin");
+  CHECK(rebaseUrl("https://api.github.com/repos/o/r/releases", "https://github.com/o/r/releases/download/v1/a.bin") == "https://github.com/o/r/releases/download/v1/a.bin");
+  CHECK(validUrl("http://192.168.111.220:3000/kd4z/E/releases/download/v1/a.bin"));
+  CHECK(validUrl("https://github.com/o/r/releases/download/v1/a.bin"));
+  CHECK(!validUrl("ftp://h/a.bin") && !validUrl("javascript:alert(1)") && !validUrl("http://h/a b.bin") && !validUrl("") && !validUrl(nullptr));
+}
+
 int main()
 {
   testUlaw();
@@ -1130,6 +1227,7 @@ int main()
   testMacros();
   testMacrosUi();
   testWifiCreds();
+  testRelease();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

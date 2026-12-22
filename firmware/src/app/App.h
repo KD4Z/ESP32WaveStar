@@ -15,6 +15,8 @@
 #include "../net/Favorites.h"
 #include "../net/Macros.h"
 #include "../net/Schedule.h"
+#include "../net/Release.h"
+#include <vector>
 #include "../net/NodeInfo.h"
 #include "../net/WebUi.h"
 #include "../net/WifiCreds.h"
@@ -53,7 +55,9 @@ class App : public web::Api {
   void serviceWifi(uint32_t now);
   void bootOnline();
   void startServices();
-  void showUpdate(int pct);  // full-screen "firmware is being updated" notice for an OTA upload
+  void showUpdate(int pct);
+  void serviceUpdate();      // runs a requested self-update from the loop (it blocks like an OTA upload)
+  bool updateCheck(String &reply);  // full-screen "firmware is being updated" notice for an OTA upload
   void applyAudioConfig();
   // loop pieces
   void handleTouch(uint32_t now);
@@ -131,6 +135,13 @@ class App : public web::Api {
   WifiLink link_;
   uint16_t *fb_ = nullptr;
   ui::Model m_;
+  // self-update (net/Updater.h): the list from the last check, a requested install, and the last outcome
+  std::vector<rel::Release> updList_;
+  String updWant_, updUrl_, updMsg_;
+  long updSize_ = 0;
+  uint8_t updSum_[32] = {};  // expected SHA-256 of the image, when the release has a checksum file
+  bool updHaveSum_ = false;
+  volatile bool updPending_ = false;
   bool portal_ = false, booting_ = true, gaveUpShown_ = false, servicesUp_ = false, dirty_ = true;
   uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, saverSince_ = 0;
   // touch

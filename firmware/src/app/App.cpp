@@ -1,4 +1,5 @@
 #include "App.h"
+#include <algorithm>
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
@@ -9,6 +10,7 @@
 #include "../hw/TouchMap.h"
 #include "../hw/Battery.h"
 #include "../net/Registration.h"
+#include "../net/Updater.h"
 #include "../net/AppAuth.h"
 
 #if __has_include("BuildStamp.h")
@@ -165,6 +167,7 @@ void App::serviceWifi(uint32_t now)
     if (!servicesUp_) startServices();
     web_.handle();
     ArduinoOTA.handle();
+    serviceUpdate();
   } else if (link_.state() == WifiLink::State::Trying) {
     if (booting_) link_.progressText(m_.status, sizeof(m_.status));
   } else if (link_.state() == WifiLink::State::GaveUp && !gaveUpShown_) {
@@ -253,6 +256,72 @@ void App::showUpdate(int pct)
   dirty_ = true;
   lastRender_ = 0;
   render(millis());
+}
+
+// Self-update. "updcheck" fetches the release list; "update" (arg: a tag, or "latest") only records the request and answers at once, because
+// the download blocks this task for a minute or more. The loop starts it here, the splash shows the progress, and the outcome is in /api/status (update=).
+bool App::updateCheck(String &reply)
+{
+  String err;
+  m_.updMsg[0] = 0;
+  if (!updater::fetch(cfg_.updUrl, updList_, err)) {
+    reply = err;
+    m_.updState = 3;
+    snprintf(m_.updMsg, sizeof(m_.updMsg), "%s", err.c_str());
+    dirty_ = true;
+    return false;
+  }
+  rel::Ver cur = rel::parseVer(FW_BUILD_NUM);
+  const rel::Release *nw = rel::newest(updList_, cfg_.updPre);
+  m_.updState = 2;
+  // the panel offers the newest release and the four before it (those with an image for this board, prereleases only if asked)
+  std::vector<const rel::Release *> cand;
+  for (const rel::Release &r : updList_)
+    if (rel::parseVer(r.tag.c_str()).ok && (!r.prerelease || cfg_.updPre) && rel::pickAsset(r)) cand.push_back(&r);
+  std::sort(cand.begin(), cand.end(), [](const rel::Release *a, const rel::Release *b) { return rel::cmp(rel::parseVer(a->tag.c_str()), rel::parseVer(b->tag.c_str())) > 0; });
+  m_.updCount = (uint8_t)std::min<size_t>(cand.size(), ui::UPD_MAX);
+  m_.updSel = 0;
+  for (int i = 0; i < m_.updCount; i++) {
+    snprintf(m_.updTags[i], sizeof(m_.updTags[i]), "%s", cand[i]->tag.c_str());
+    m_.updRel[i] = (int8_t)rel::cmp(rel::parseVer(cand[i]->tag.c_str()), cur);
+  }
+  dirty_ = true;
+  reply = String("current=") + FW_BUILD_NUM + "\n";
+  reply += String("latest=") + (nw ? nw->tag.c_str() : "") + "\n";
+  reply += String("newer=") + ((nw && rel::cmp(rel::parseVer(nw->tag.c_str()), cur) > 0) ? "1" : "0") + "\n";
+  for (const rel::Release &r : updList_) {  // one line per release that has an image for this board: tag, prerelease, name
+    if (!rel::pickAsset(r)) continue;
+    reply += String("release=") + r.tag.c_str() + "\t" + (r.prerelease ? "1" : "0") + "\t" + r.name.c_str() + "\n";
+  }
+  return true;
+}
+
+void App::serviceUpdate()
+{
+  if (!updPending_) return;
+  updPending_ = false;
+  if (tx_) stopTx();
+  userHangup();
+  showUpdate(0);
+  static App *self;
+  self = this;
+  String err;
+  bool ok = updater::install(updUrl_.c_str(), updSize_, updHaveSum_ ? updSum_ : nullptr, [](int pct) {
+    static int last = -1;
+    if (pct != last && (pct % 2 == 0 || pct == 99)) { last = pct; self->showUpdate(pct); }
+  }, err);
+  if (ok) {
+    updMsg_ = "installed " + updWant_ + ", restarting";
+    showUpdate(100);
+    delay(1500);
+    ESP.restart();
+  }
+  updMsg_ = "failed: " + err;
+  snprintf(m_.updMsg, sizeof(m_.updMsg), "%s", err.c_str());
+  m_.screen = Screen::Settings;  // back where an on-device update was started; the reason is shown on the Update tab
+  m_.tab = ui::TAB_UPDATE;
+  m_.updPct = 0;
+  dirty_ = true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -986,6 +1055,30 @@ void App::onAction(const Hit &h, bool fromDrag)
       cfg_.keyBeeps = m_.keyBeeps = !m_.keyBeeps;
       cfgDirty_ = true;
       break;
+    case Act::UpdCheck: {
+      if (m_.updState == 1) break;
+      m_.updState = 1;
+      m_.updMsg[0] = 0;
+      dirty_ = true;
+      lastRender_ = 0;
+      render(millis());  // "Checking..." first: the request blocks this task for a moment
+      String r;
+      updateCheck(r);
+      break;
+    }
+    case Act::UpdOlder:
+      if (m_.updSel + 1 < m_.updCount) m_.updSel++;
+      break;
+    case Act::UpdNewer:
+      if (m_.updSel > 0) m_.updSel--;
+      break;
+    case Act::UpdInstall:
+      if (m_.updState == 2 && m_.updCount > 0 && m_.updRel[m_.updSel] != 0) {
+        String r;
+        command("update", m_.updTags[m_.updSel], r);
+        if (!updPending_) snprintf(m_.updMsg, sizeof(m_.updMsg), "%s", r.c_str());
+      }
+      break;
     case Act::Restart:
       m_.restarting = true;  // show it, then reboot on a later pass so the colour gets painted
       pendingRestartAt_ = millis() + 300;
@@ -1638,6 +1731,35 @@ bool App::command(const String &name, const String &arg, String &reply)
       touchTestBegin();
       reply = "touch test started: tap each cross on the screen";
     } else if (m_.screen == Screen::TouchTest) m_.screen = Screen::Main;
+  } else if (name == "updcheck") {
+    return updateCheck(reply);
+  } else if (name == "update") {  // arg: "latest" or a release tag from the last updcheck
+    if (updPending_) { reply = "an update is already starting"; return false; }
+    if (updList_.empty() && !updateCheck(reply)) return false;
+    const rel::Release *r = nullptr;
+    if (arg == "latest" || !arg.length()) r = rel::newest(updList_, cfg_.updPre);
+    else for (const rel::Release &x : updList_) if (arg == x.tag.c_str()) r = &x;
+    const rel::Asset *a = r ? rel::pickAsset(*r) : nullptr;
+    if (!a) { reply = "no such release for this board (run updcheck first)"; return false; }
+    // the checksum file of this image: fetched now, so a missing or unreadable one is reported at once
+    updHaveSum_ = false;
+    const rel::Asset *sa = rel::pickSum(*r, *a);
+    if (sa) {
+      String txt, e2;
+      std::string sumUrl = rel::rebaseUrl(cfg_.updUrl, sa->url);
+      if (!updater::fetchText(sumUrl.c_str(), txt, 300, e2)) { reply = "checksum file: " + e2; return false; }
+      if (!rel::parseSha256(txt.c_str(), txt.length(), updSum_)) { reply = "the checksum file is not a SHA-256 sum"; return false; }
+      updHaveSum_ = true;
+    } else if (!cfg_.updUnsigned) {
+      reply = "this release has no checksum file (.sha256)";
+      return false;
+    }
+    updWant_ = r->tag.c_str();
+    updUrl_ = rel::rebaseUrl(cfg_.updUrl, a->url).c_str();
+    updSize_ = a->size;
+    updMsg_ = "downloading " + updWant_;
+    updPending_ = true;
+    reply = "updating to " + updWant_ + ": the screen shows the progress and the device restarts when done";
   } else if (name == "reboot") {
     delay(200);
     ESP.restart();
@@ -1662,6 +1784,7 @@ String App::statusText()
   auto kv = [&](const char *k, const String &v) { o += String(k) + "=" + v + "\n"; };
   static const char *LINK[] = { "Ready", "Looking up", "Calling", "Signing in", "Connected", "Call failed" };
   kv("link", LINK[(int)s.link]);
+  kv("update", updMsg_);
   kv("node", s.node);
   kv("links", s.link == Link::Connected ? session_.linksText() : String());
   kv("status", s.status);

@@ -209,8 +209,8 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "About" };
-const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "About" };  // portrait tabs are 50 px wide
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };
+const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };  // portrait tabs are 50 px wide
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
@@ -308,6 +308,10 @@ int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
 int eqTop(bool p) { return p ? 206 : 76; }
 int eqH(bool p) { return p ? 280 : 56; }
 Rect eqBand(bool p, int i) { return p ? Rect{ eqCx(p, i) - 15, 172, 31, 340 } : Rect{ eqCx(p, i) - 40, 52, 80, 112 }; }
+Rect sUpdCheck(bool p) { return p ? Rect{ 16, 330, 140, 34 } : Rect{ 126, 126, 150, 32 }; }
+Rect sUpdOlder(bool p) { return p ? Rect{ 16, 284, 66, 32 } : Rect{ 440, 58, 40, 30 }; }
+Rect sUpdNewer(bool p) { return p ? Rect{ 90, 284, 66, 32 } : Rect{ 486, 58, 40, 30 }; }
+Rect sUpdInstall(bool p) { return p ? Rect{ 16, 372, 140, 34 } : Rect{ 288, 126, 230, 32 }; }
 Rect sEqFlat(bool p) { return p ? Rect{ 16, 520, 140, 28 } : Rect{ 548, 120, 76, 30 }; }
 int eqValue(bool p, int y)
 {
@@ -1216,6 +1220,54 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       }
       break;
     }
+    case TAB_UPDATE: {  // Update: installed version, the selected release (step through the last few), and the two buttons
+      char inst[24], sel[40], note[56] = "";
+      snprintf(inst, sizeof(inst), "v%s", m.buildNum[0] ? m.buildNum : m.version);
+      const bool have = m.updState == 2 && m.updCount > 0;
+      const int rl = have ? m.updRel[m.updSel] : 0;
+      if (m.updState == 1) snprintf(sel, sizeof(sel), "Checking\u2026");
+      else if (have) snprintf(sel, sizeof(sel), "%s", m.updTags[m.updSel]);
+      else if (m.updState == 2) snprintf(sel, sizeof(sel), "no release for this board");
+      else if (m.updState == 3) snprintf(sel, sizeof(sel), "check failed");
+      else snprintf(sel, sizeof(sel), "tap Check");
+      if (m.updMsg[0] && m.updState != 1) snprintf(note, sizeof(note), "%s", m.updMsg);  // why a check or an install failed
+      else if (have) snprintf(note, sizeof(note), "%s", rl > 0 ? (m.updSel == 0 ? "newest" : "newer") : (rl == 0 ? "installed" : "older: rolls back"));
+      uint16_t vc = have ? (rl > 0 ? TEAL : (rl < 0 ? AMBER : TEXT)) : DIM;
+      char fit[64];
+      Rect od = sUpdOlder(P), nw = sUpdNewer(P);
+      if (P) {
+        c.text(cd.x + 12, cd.y + 12, "Installed", FONT_SMALL, DIM);
+        c.text(cd.x + 12, cd.y + 30, inst, FONT_BODY, TEAL);
+        c.text(cd.x + 12, cd.y + 62, "Release", FONT_SMALL, DIM);
+        ellipsize(fit, sizeof(fit), sel, FONT_BODY, cd.w - 24);
+        c.text(cd.x + 12, cd.y + 80, fit, FONT_BODY, vc);
+        ellipsize(fit, sizeof(fit), note, FONT_SMALL, cd.w - 24);
+        c.text(cd.x + 12, cd.y + 104, fit, FONT_SMALL, m.updMsg[0] ? RED : DIM);
+      } else {
+        c.text(cd.x + 14, cd.y + 12, "Installed", FONT_SMALL, DIM);
+        c.text(cd.x + 140, cd.y + 8, inst, FONT_BODY, TEAL);
+        c.text(cd.x + 14, cd.y + 40, "Release", FONT_SMALL, DIM);
+        int w = c.text(cd.x + 140, cd.y + 36, sel, FONT_BODY, vc);
+        ellipsize(fit, sizeof(fit), note, FONT_SMALL, od.x - (cd.x + 140 + w + 10) - 6);
+        c.text(cd.x + 140 + w + 10, cd.y + 40, fit, FONT_SMALL, m.updMsg[0] ? RED : DIM);
+      }
+      if (have && m.updCount > 1) {  // steppers: < towards older, > towards newer
+        bool canOld = m.updSel + 1 < m.updCount, canNew = m.updSel > 0;
+        c.fillRoundRect(od.x, od.y, od.w, od.h, 10, canOld ? (isPressed(m, Act::UpdOlder) ? EDGE : CARD2) : CARD);
+        c.text(od.x + od.w / 2, od.y + 4, "<", FONT_BODYB, canOld ? TEXT : FAINT, Align::Center);
+        c.fillRoundRect(nw.x, nw.y, nw.w, nw.h, 10, canNew ? (isPressed(m, Act::UpdNewer) ? EDGE : CARD2) : CARD);
+        c.text(nw.x + nw.w / 2, nw.y + 4, ">", FONT_BODYB, canNew ? TEXT : FAINT, Align::Center);
+      }
+      Rect ck = sUpdCheck(P), in = sUpdInstall(P);
+      bool canInstall = have && rl != 0;
+      c.fillRoundRect(ck.x, ck.y, ck.w, ck.h, 12, m.updState == 1 ? TEAL_D : (isPressed(m, Act::UpdCheck) ? EDGE : CARD2));
+      c.text(ck.x + ck.w / 2, ck.y + (P ? 9 : 7), "Check for updates", P ? FONT_SMALL : FONT_BODY, TEXT, Align::Center);
+      c.fillRoundRect(in.x, in.y, in.w, in.h, 12, canInstall ? (isPressed(m, Act::UpdInstall) ? (rl < 0 ? AMBER : TEAL) : (rl < 0 ? AMBER_D : TEAL_D)) : CARD2);
+      char lab[48];
+      snprintf(lab, sizeof(lab), canInstall ? (rl < 0 ? "Roll back to %s" : "Install %s") : "Install", have ? m.updTags[m.updSel] : "");
+      c.text(in.x + in.w / 2, in.y + (P ? 9 : 7), lab, P ? FONT_SMALL : FONT_BODY, canInstall ? TEXT : FAINT, Align::Center);
+      break;
+    }
     case TAB_AUDIO: {  // TX Equalizer
       if (P) c.text(cd.x + cd.w / 2, cd.y + 8, "TX equalizer", FONT_SMALL, DIM, Align::Center);
       else {
@@ -1396,6 +1448,13 @@ Hit Ui::hit(const Model &m, int x, int y)
       for (int i = 0; i < SCHED_MAX; i++) {
         if (schSwitch(P, i).contains(x, y)) return { Act::SchedToggle, i };
         if (schRow(P, i).contains(x, y)) return { Act::SchedOpen, i };
+      }
+    } else if (m.tab == TAB_UPDATE) {
+      if (sUpdCheck(P).contains(x, y)) return { Act::UpdCheck, 0 };
+      if (m.updState == 2 && m.updCount > 0 && m.updRel[m.updSel] != 0 && sUpdInstall(P).contains(x, y)) return { Act::UpdInstall, 0 };
+      if (m.updState == 2 && m.updCount > 1) {
+        if (m.updSel + 1 < m.updCount && sUpdOlder(P).contains(x, y)) return { Act::UpdOlder, 0 };
+        if (m.updSel > 0 && sUpdNewer(P).contains(x, y)) return { Act::UpdNewer, 0 };
       }
     } else if (m.tab == TAB_AUDIO) {
       if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };

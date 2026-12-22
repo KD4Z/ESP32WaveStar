@@ -36,6 +36,9 @@ enum class Act : uint8_t {
   MicMode,   // Mic tab: top, bottom, sum or difference (arg 0..3)
   MicTrim,   // Mic tab: the bottom microphone trim slider, 0..100 (50 = 0 dB)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
+  UpdCheck,  // Update tab: look for releases
+  UpdInstall,  // Update tab: download and install the selected release
+  UpdOlder, UpdNewer,  // Update tab: step the selection towards an older / newer release
 };
 
 struct Hit {
@@ -44,9 +47,10 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 8;
+constexpr int TAB_COUNT = 9;
 // Settings tabs, in the order of the rail
-constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_ABOUT = 7;  // TAB_AUDIO is the TX equaliser
+constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_UPDATE = 7, TAB_ABOUT = 8;  // TAB_AUDIO is the TX equaliser
+constexpr int UPD_MAX = 5;  // releases offered on the Update tab: the newest and the four before it (keeps the memory use small)
 constexpr int SCHED_MAX = 6;  // = sched::MAX (checked in the app)
 // stay lengths the editor steps through, in minutes; 0 = unlimited
 constexpr uint16_t SCHED_DURS[] = { 0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440 };
@@ -92,6 +96,11 @@ struct Model {
   uint8_t micMode = 2, micTrim = 50;  // Mic tab: 0 top, 1 bottom, 2 sum, 3 difference; bottom trim 0..100 (50 = 0 dB)
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
+  uint8_t updState = 0;       // Update tab: 0 not checked, 1 checking, 2 checked (updTags), 3 the check failed (updMsg)
+  uint8_t updCount = 0, updSel = 0;  // Update tab: releases found (newest first) and the selected one
+  char updTags[UPD_MAX][16] = {};    // their tags
+  int8_t updRel[UPD_MAX] = {};       // each against the running build: -1 older, 0 the same, 1 newer
+  char updMsg[56] = "";       // Update tab: why a check or an install failed
   uint8_t tab = 0;            // Settings: one of the TAB_ constants
   uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser sliders
   char ssid[33] = "";         // Wi-Fi network we are on

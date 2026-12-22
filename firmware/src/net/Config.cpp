@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include "AppAuthProto.h"
 #include "Schedule.h"
+#include "Release.h"
 
 namespace {
 
@@ -72,6 +73,9 @@ void fields(Config &c, Field *f, int &n)
   S("ev6", c.ev[5], sizeof(c.ev[5]));
   U16("dimSeconds", &c.dimSeconds, 0, 3600);
   S("hostname", c.hostname, sizeof(c.hostname));
+  S("updUrl", c.updUrl, sizeof(c.updUrl));
+  B("updPre", &c.updPre);
+  B("updUnsigned", &c.updUnsigned);
   S("adminPass", c.adminPass, sizeof(c.adminPass), true);
 }
 
@@ -225,6 +229,7 @@ bool Config::apply(const String &text, String &err)
   if (next.aslUser[0] && !appauth::validUser(next.aslUser)) { err = "portal callsign may only contain letters and digits"; return false; }
   if (next.clientId[0] && !appauth::validUuid(next.clientId)) { err = "clientId must be a UUID"; return false; }
   if (next.authMode == AUTH_WT && (!next.aslUser[0] || !next.aslPass[0])) { err = "Web Transceiver mode needs the AllStarLink portal callsign and password"; return false; }
+  if (next.updUrl[0] && !rel::validUrl(next.updUrl)) { err = "update URL must be an http:// or https:// address"; return false; }
   for (int i = 0; i < 6; i++)
     if (!sched::valid(next.ev[i])) { err = "schedule event " + String(i + 1) + " is not valid (on,HH:MM,c|r,node,minutes)"; return false; }
   if (next.jitterMax < next.jitterMin) { err = "jitterMax must not be below jitterMin"; return false; }

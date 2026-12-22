@@ -85,6 +85,7 @@ int main(int argc, char **argv)
         m.macCount = 5;
       }
       m.macKeep = true;
+      if (tab == TAB_UPDATE) { m.updState = 2; m.updCount = 5; m.updSel = (pt ? 0 : 3); const char *tg[5] = { "v1.1.108", "v1.1.107", "v1.1.106", "v1.1.105", "v1.1.104" }; for (int k = 0; k < 5; k++) { snprintf(m.updTags[k], sizeof(m.updTags[k]), "%s", tg[k]); m.updRel[k] = (int8_t)(k < 2 ? 1 : (k == 2 ? 0 : -1)); } snprintf(m.buildNum, sizeof(m.buildNum), "1.1.106"); }
       if (tab == TAB_MIC) { m.micMode = 3; m.micTrim = 58; }
       if (tab == TAB_SCHEDULE) {
         m.sched[0] = { true, false, 7, 30, "29332", 60 };

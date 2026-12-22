@@ -20,6 +20,7 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 | Volume, mic gain, brightness, talk mode, key beeps adjustable on the device | Done |
 | Remote control for testing: connect / disconnect / mute / DTMF / loopback / reboot over `POST /api/cmd`, status and log over `GET`, frame buffer over `GET /api/screen` | Done |
 | OTA update (ArduinoOTA, password = web password) | Done, untested on hardware |
+| Self-update from a release list (GitHub or Gitea releases API; the board only makes outbound requests, no browser or firewall rule needed). Web page: Software update > Check / Install (any release); Settings > Update on the device (newest plus the four before it, install or roll back); `POST /api/cmd` `updcheck` and `update` (a tag or `latest`); progress on the update splash, outcome in `/api/status` `update=`. Images are named `espwavestar-ws349-<version>.bin`. Release list parsing, version order and board matching are host-tested | Done, working on hardware (2026-12-22, release list on a Gitea server over plain HTTP: web check, install from the panel with the progress bar, and rollback to the previous release from the panel). Not tried: HTTPS (GitHub). No automatic rollback if a new image fails to boot. The image's SHA-256 (`.sha256` file from `build.sh`) is checked before it becomes the boot image: host-tested parsing, untested on hardware |
 | Import/export of settings, scheduled reconnect, multiple saved nodes ("favourites") | Not yet |
 
 ## 2. Authentication

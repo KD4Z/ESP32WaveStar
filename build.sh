@@ -2,6 +2,7 @@
 # Build (and optionally flash) ESPWaveStar for the Waveshare ESP32-S3-Touch-LCD-3.49.
 #
 #   ./build.sh                     compile only; outputs in build/; bumps the build number in version.json
+#   ./build.sh                     also writes build/release/espwavestar-<board>-<version>.bin and its .sha256: attach both to a release
 #   ./build.sh /dev/ttyACM0        compile and upload over USB (the build number is not bumped)
 #
 # version.json holds major.minor.build; edit major and minor by hand, the build number counts up on every plain build.
@@ -40,6 +41,14 @@ arduino-cli compile --fqbn "$FQBN" \
 [[ -n "$TARGET" ]] || python3 tools/version.py commit  # only after a successful compile
 echo "Version: $BUILDNUM  ($VERSION)"
 echo "Built:   $BUILD/$SKETCH.ino.bin"
+
+# the files of a release: the image under the name the updater looks for, and its SHA-256 (upload both)
+BOARD="$(sed -n 's/.*BOARD_ID = "\(.*\)";.*/\1/p' firmware/src/net/Release.h)"
+REL="$BUILD/release"; IMG="espwavestar-$BOARD-$BUILDNUM.bin"
+mkdir -p "$REL"; rm -f "$REL"/espwavestar-*
+cp "$BUILD/$SKETCH.ino.bin" "$REL/$IMG"
+(cd "$REL" && sha256sum "$IMG" > "$IMG.sha256")
+echo "Release: $REL/$IMG  and  $IMG.sha256  (attach both to the release, tag v$BUILDNUM)"
 
 if [[ "$TARGET" == /dev/* ]]; then
   arduino-cli upload --fqbn "$FQBN" --port "$TARGET" --input-dir "$BUILD" "$SKETCH"
