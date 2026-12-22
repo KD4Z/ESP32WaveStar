@@ -15,4 +15,4 @@ Goal: no code copied from the GPL-3.0 sibling project Phosphor, so ESPWaveStar c
 Check: `cd ~/src && python3 -I ESPWaveStar/tools/provenance_scan.py` lists the share of each file's lines that also appear in Phosphor.
 Last run: only `net/Https.h` (own code) is at 100%; every other file is at or below ~35%, made of includes, braces and API-forced calls.
 
-Still to do: choose and add a LICENSE and a third-party notice list (check each Arduino library's licence); hardware test of the new Battery class.
+Licence: PolyForm Noncommercial 1.0.0 (`LICENSE`), third parties in `NOTICE`. Still to do: hardware test of the new Battery class.

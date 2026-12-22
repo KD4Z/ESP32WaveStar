@@ -15,3 +15,4 @@ python3 tools/gen_fonts.py   # regenerate firmware/src/gfx/FontData.cpp (do not 
 - The IAX2 client has no clock, thread or socket of its own; time comes in as `nowMs`. Keep it that way.
 - Arduino defines macros such as `ANALOG`, `INPUT`, `LOW`: do not use those names for constants.
 - The protocol was written from RFC 5456 and has never met a real ASL node: when a live capture disagrees with the mock hub, fix both.
+- `NOTICE` lists every third-party component. When you add or drop a library, vendored file or generated asset, update it; `tools/check_notice.py` (run by `test/run_all.sh`) catches the known ones.

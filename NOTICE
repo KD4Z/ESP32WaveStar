@@ -1,0 +1,30 @@
+Required Notice: Copyright (c) 2026 kd4z (ESPWaveStar)
+
+ESPWaveStar is licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+
+ADDITIONAL PERMISSION (granted by the licensor, in addition to LICENSE)
+-----------------------------------------------------------------------
+Amateur-radio clubs and groups, and the people running them, may use, modify, build and share this software for club
+purposes, including at events that charge admission or ask for payment (a party, a dinner, a hamfest, a fundraiser), so
+long as the event is not run to make a profit for an individual or a company. Covering costs and raising money for the
+club is fine. Selling ESPWaveStar, or a product or service built on it, for profit is not covered; ask the licensor.
+
+THIRD-PARTY COMPONENTS
+----------------------
+These keep their own licences. Keep this list in step with the code: run `python3 tools/check_notice.py`.
+
+Compiled into the firmware
+  Arduino-ESP32 core 3.3.12 (esp32:esp32)   LGPL-2.1-or-later for the core libraries (WiFi, HTTPClient, WebServer, ESPmDNS,
+                                            Preferences, ArduinoOTA, WiFiClientSecure); Apache-2.0 for the parts from ESP-IDF
+  ESP-IDF (via the core)                    Apache-2.0 (drivers, FreeRTOS wrapper, mbedTLS, lwIP is BSD-3-Clause)
+  WiFiManager 2.0.17 (tzapu)                MIT
+  AXS15231B panel driver, hw/ExternLib      Apache-2.0, Copyright Espressif Systems (Shanghai) CO LTD (headers kept)
+  Codec register sequences (hw/Codecs.cpp) follow Espressif esp_codec_dev, Apache-2.0
+  Liberation Sans (bitmap fonts generated    SIL Open Font License 1.1, Copyright Red Hat, Inc. / Liberation Fonts contributors
+    into gfx/FontData.cpp)
+
+Used by the development tools only (not part of the firmware)
+  Pillow (tools/gen_fonts.py), arduino-cli (build.sh)
+
+Note for people who distribute built firmware binaries: the Arduino-ESP32 core is LGPL-2.1, which asks you to let
+recipients relink against a modified core. Publishing this source and build script, as this project does, satisfies that.

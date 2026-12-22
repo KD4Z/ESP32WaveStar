@@ -8,9 +8,9 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 
 | Requirement | Status |
 |---|---|
-| Wi-Fi: first run opens a setup portal (`<hostname>` access point, page at 192.168.4.1), shown on screen with the steps | Done, untested on hardware |
+| Wi-Fi: first run opens a setup portal (`<hostname>` access point, page at 192.168.4.1), shown on screen with the steps | Done (tested on the board) |
 | Wi-Fi: re-open the portal from the Settings screen, or "Forget Wi-Fi" from the web page | Done (portal page served and checked on the board; Forget Wi-Fi not yet tried) |
-| First-run portal collects the Wi-Fi network and password only. Everything else (connection type, Web Transceiver or node credentials, web password) is set on the device web page, which is needed anyway | Done, untested on hardware |
+| First-run portal collects the Wi-Fi network and password only. Everything else (connection type, Web Transceiver or node credentials, web password) is set on the device web page, which is needed anyway | Done (tested on the board) |
 | Web page `http://<hostname>.local/` for all settings (station, calls and authentication, audio, device) | Done, untested on hardware |
 | Secrets (node password, IAX secret, web password) are write-only: never sent back, blank means keep, a "clear" box wipes | Done |
 | Input validated, whole save rejected with a message if anything is wrong (node 1-8 digits, host characters, buffer limits, registration needs node and password) | Done |
@@ -31,7 +31,7 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 | RSA authentication | Not yet (rarely used on ASL) |
 | Calling number = our node number, calling name = callsign, so the far node can identify and log us | Done |
 | Wrong secret / refused / busy / no answer reported on screen in words ("Authentication failed", "No response") | Done |
-| Optional registration with the ASL registry (node number + node password, HTTPS verified, refresh from the reply) | Done, **unverified against the live service**, off by default |
+| Optional registration with the ASL registry (node number + node password, HTTPS verified, refresh from the reply) | Done, verified against the live service, off by default |
 | Web page protected by HTTP basic auth ("admin") when a password is set; a warning shows while none is set | Done. Plain HTTP: keep it on the LAN |
 | Secrets stored in NVS unencrypted | Known gap: enable flash encryption / NVS encryption for a hardened build |
 | TLS for the web page | Not yet |
@@ -42,9 +42,9 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 | Requirement | Status |
 |---|---|
 | IAX2 voice: ulaw, 8 kHz mono, 20 ms (160 byte) frames, full frame first then mini frames, timestamp wrap handled | Done (host-tested) |
-| Codec side at 48 kHz / 16 bit stereo, resampled 6:1 both ways with a 60 dB FIR (3.4 kHz passband) | Done (host-tested: gain, alias rejection, streaming equivalence) |
-| Jitter buffer 40-100 ms, adaptive to measured jitter, re-ordering, duplicate and late drop, one faded concealment then silence, re-base for each talk spurt, rebuffer after a stall | Done (host-tested) |
-| Pacing: the audio task is clocked by the I2S itself, the IAX task sends frames as they are produced | Done, untested on hardware |
+| Codec side at 48 kHz / 16 bit stereo, resampled 6:1 both ways with a 60 dB FIR (3.4 kHz passband) | Done (host-tested: gain, alias rejection, streaming equivalence; audio quality tested on real links) |
+| Jitter buffer 40-100 ms, adaptive to measured jitter, re-ordering, duplicate and late drop, one faded concealment then silence, re-base for each talk spurt, rebuffer after a stall | Done (host-tested; tested on real links) |
+| Pacing: the audio task is clocked by the I2S itself, the IAX task sends frames as they are produced | Done (tested on real links) |
 | Retransmission of lost signalling, VNAK on gaps, keepalive PING every 10 s, 30 s dead-peer timeout | Done (host-tested including 25 % loss) |
 | Keying: RADIO_KEY before voice, RADIO_UNKEY after the last frame; remote key/unkey drives the RX indicator | Done (host-tested) |
 | DTMF frames to the node while linked (keypad), generator and Goertzel detector for local tones | Done (host-tested) |

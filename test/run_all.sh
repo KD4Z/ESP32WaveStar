@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 B=test/host/build
 mkdir -p "$B"
 python3 tools/check_config_fields.py
+python3 tools/check_notice.py
 CXX="g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -pthread"
 $CXX -o $B/unit_tests test/host/unit_tests.cpp firmware/src/ui/Ui.cpp firmware/src/gfx/Canvas.cpp firmware/src/gfx/FontData.cpp
 $CXX -o $B/iax_cli test/host/iax_cli.cpp firmware/src/iax/Iax2Client.cpp
