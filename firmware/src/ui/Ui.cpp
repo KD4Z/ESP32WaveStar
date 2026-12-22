@@ -19,7 +19,8 @@ constexpr Color BLUE = hex(0x60A5FA);
 // ---- helpers -------------------------------------------------------------------------------------------------------
 bool isPressed(const Model &m, Act a, int arg = 0)
 {
-  bool keyed = a == Act::Key || a == Act::SchedOpen || a == Act::SchedToggle || a == Act::SchedKey || a == Act::SchedAction;
+  bool keyed = a == Act::Key || a == Act::SchedOpen || a == Act::SchedToggle || a == Act::SchedKey || a == Act::SchedAction ||
+               a == Act::MacPick || a == Act::MacOpen || a == Act::MacKey || a == Act::MacField;
   return m.pressed.act == a && (!keyed || m.pressed.arg == arg);
 }
 
@@ -208,11 +209,11 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Toggles", "Network", "Audio", "Schedule", "About" };
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Audio", "Macros", "Toggles", "Schedule", "Network", "About" };
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
-Rect sTab(bool p, int i, int scroll = 0) { return p ? Rect{ 8 + (i % 3) * 52, 92 + (i / 3) * 30, 50, 28 } : Rect{ 8, kRailTop + i * kRailStep - scroll, 96, 20 }; }
+Rect sTab(bool p, int i, int scroll = 0) { return p ? Rect{ 8 + (i % 3) * 52, 84 + (i / 3) * 24, 50, 22 } : Rect{ 8, kRailTop + i * kRailStep - scroll, 96, 20 }; }
 // Schedule list: portrait, one row per event; landscape, two columns of three. The switch sits at the right of its cell.
 Rect schRow(bool p, int i)
 {
@@ -262,6 +263,39 @@ Rect sSaver(bool p) { return p ? Rect{ 8, 348, 156, 66 } : Rect{ 120, 128, 250, 
 int sSaverX(bool p) { Rect r = sSaver(p); return p ? r.x + 12 : r.x + r.w - 136; }
 const int kSaverMins[4] = { 0, 5, 15, 30 };
 int sSaverY(bool p) { Rect r = sSaver(p); return p ? r.y + 34 : r.y + 3; }
+// Macros tab: a scrolling list, one row per macro and an "Add" row
+Rect macView(bool p) { return p ? Rect{ 8, 158, 156, 392 } : Rect{ 114, 54, 516, 108 }; }
+int macStep(bool p) { return p ? 56 : 36; }
+Rect macRow(bool p, int i, int scroll) { return p ? Rect{ 14, 162 + i * 56 - scroll, 144, 52 } : Rect{ 120, 58 + i * 36 - scroll, 496, 34 }; }
+int macRows(const Model &m) { return m.macCount + (m.macCount < MAC_MAX ? 1 : 0); }
+// Macro editor (landscape only; the app turns the screen while it is open): buttons, two fields, and a keyboard on the right
+Rect mdDone() { return Rect{ 8, 8, 92, 36 }; }
+Rect mdDelete() { return Rect{ 108, 8, 84, 36 }; }
+Rect mdField(int f) { return Rect{ 8, f ? 124 : 70, 254, 30 }; }
+constexpr char KB_BS = '\b', KB_SHIFT = 14;
+constexpr int KB_KEYS = 45;
+char kbChar(int i)
+{
+  static const char rows[4][11] = { "1234567890", "qwertyuiop", "asdfghjkl\b", "\016zxcvbnm*#" };  // \016 = KB_SHIFT
+  if (i < 40) return rows[i / 10][i % 10];
+  static const char last[5] = { '-', '.', ' ', '/', '?' };
+  return last[i - 40];
+}
+Rect kbRect(int i)
+{
+  if (i < 40) return Rect{ 270 + (i % 10) * 36, 10 + (i / 10) * 32, 34, 30 };
+  switch (i - 40) {
+    case 0: return Rect{ 270, 138, 34, 30 };
+    case 1: return Rect{ 306, 138, 34, 30 };
+    case 2: return Rect{ 342, 138, 214, 30 };  // the space bar
+    case 3: return Rect{ 558, 138, 34, 30 };
+    default: return Rect{ 594, 138, 34, 30 };
+  }
+}
+// in the digits field only 0-9 * # A-D are typed
+bool kbForDigits(char ch) { return (ch >= '0' && ch <= '9') || ch == '*' || ch == '#' || (ch >= 'a' && ch <= 'd') || ch == KB_BS; }
+// Toggles: one more row
+Rect sMacKeep(bool p) { return p ? Rect{ 8, 418, 156, 34 } : Rect{ 382, 128, 250, 34 }; }
 // Audio: five vertical sliders and a Flat button
 int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
 int eqTop(bool p) { return p ? 206 : 76; }
@@ -303,7 +337,13 @@ void Ui::render(Canvas &c, const Model &m)
     return;
   }
   c.clear(BG);
-  if (m.favOpen && !m.portrait && m.screen == Screen::Main) {
+  if (m.screen == Screen::Settings && m.macEdit >= 0) {
+    renderMacEdit(c, m);
+    return;
+  }
+  if (m.macOpen && !m.portrait && m.screen == Screen::Main) {
+    renderMacChooser(c, m);
+  } else if (m.favOpen && !m.portrait && m.screen == Screen::Main) {
     renderFavorites(c, m);  // it covers nearly the whole frame: the main screen is not drawn under it (a redraw costs real time)
   } else {
     switch (m.screen) {
@@ -859,6 +899,130 @@ void Ui::renderFavorites(Canvas &c, const Model &m)
   }
 }
 
+void Ui::renderMacChooser(Canvas &c, const Model &m)
+{
+  Rect pn = MacLayout::panel(), cl = MacLayout::close(), ls = MacLayout::list();
+  c.fillRoundRect(pn.x, pn.y, pn.w, pn.h, 14, CARD);
+  c.strokeRoundRect(pn.x, pn.y, pn.w, pn.h, 14, 1.0f, EDGE);
+  c.text(pn.x + 16, pn.y + 9, "Macros", FONT_BODYB, TEXT);
+  c.text(pn.x + 92, pn.y + 12, m.macKeep ? "tap to send, the list stays open" : "tap one to send it", FONT_SMALL, FAINT);
+  c.fillRoundRect(cl.x, cl.y, cl.w, cl.h, 9, isPressed(m, Act::MacClose) ? EDGE : CARD2);
+  float cx = cl.x + cl.w / 2.0f, cy = cl.y + cl.h / 2.0f;
+  c.line(cx - 5, cy - 5, cx + 5, cy + 5, 2.0f, TEXT);
+  c.line(cx + 5, cy - 5, cx - 5, cy + 5, 2.0f, TEXT);
+  c.hline(pn.x + 12, ls.y - 2, pn.w - 24, EDGE);
+
+  const int rh = MacLayout::rowH();
+  const int right = ls.x + ls.w - 22;
+  c.setClip(ls.x, ls.y, ls.w, ls.h);
+  for (int i = 0; i < m.macCount && i < MAC_MAX; i++) {
+    const MacRow &r = m.mac[i];
+    int y = ls.y + i * rh - m.macScroll;
+    if (y + rh <= ls.y || y >= ls.y + ls.h) continue;
+    if (m.pressed.act == Act::MacPick && m.pressed.arg == i) c.fillRoundRect(ls.x + 6, y + 2, ls.w - 12, rh - 4, 9, EDGE);
+    else if (i) c.hline(ls.x + 16, y, ls.w - 32, EDGE, 120);
+    char fit[48];
+    int dw = Canvas::textWidth(r.digits, FONT_BODY);
+    c.text(right, y + 9, r.digits, FONT_BODY, TEAL, Align::Right);
+    ellipsize(fit, sizeof(fit), r.desc[0] ? r.desc : r.digits, FONT_BODYB, right - dw - 24 - (ls.x + 20));
+    c.text(ls.x + 20, y + 8, fit, FONT_BODYB, TEXT);
+  }
+  c.resetClip();
+  int total = m.macCount * rh;
+  if (total > ls.h) {
+    int bh = ls.h * ls.h / total < 18 ? 18 : ls.h * ls.h / total;
+    int ms = MacLayout::maxScroll(m.macCount);
+    int by = ls.y + (ms ? (ls.h - bh) * m.macScroll / ms : 0);
+    c.fillRoundRect(pn.x + pn.w - 9, by, 3, bh, 1, FAINT);
+  }
+}
+
+void Ui::renderMacTab(Canvas &c, const Model &m)
+{
+  const bool P = m.portrait;
+  Rect v = macView(P);
+  c.setClip(v.x, v.y, v.w, v.h);
+  for (int i = 0; i < macRows(m); i++) {
+    Rect r = macRow(P, i, m.macTabScroll);
+    if (r.y + r.h <= v.y || r.y >= v.y + v.h) continue;
+    bool pr = isPressed(m, Act::MacOpen, i);
+    if (i >= m.macCount) {  // the Add row
+      c.strokeRoundRect(r.x, r.y, r.w, r.h, 10, 1.0f, pr ? TEAL : EDGE);
+      c.text(r.x + r.w / 2, r.y + (P ? 16 : 7), (P || m.macCount) ? "+ Add macro" : "+ Add a macro: DTMF digits sent while linked",
+             FONT_BODY, TEAL, Align::Center);
+      continue;
+    }
+    const MacRow &e = m.mac[i];
+    c.fillRoundRect(r.x, r.y, r.w, r.h, 10, pr ? EDGE : CARD2);
+    char fit[48];
+    if (P) {
+      ellipsize(fit, sizeof(fit), e.desc[0] ? e.desc : e.digits, FONT_BODYB, r.w - 20);
+      c.text(r.x + 10, r.y + 4, fit, FONT_BODYB, TEXT);
+      ellipsize(fit, sizeof(fit), e.digits, FONT_SMALL, r.w - 20);
+      c.text(r.x + 10, r.y + 30, fit, FONT_SMALL, TEAL);
+    } else {
+      int dw = Canvas::textWidth(e.digits, FONT_BODY);
+      c.text(r.x + r.w - 12, r.y + 7, e.digits, FONT_BODY, TEAL, Align::Right);
+      ellipsize(fit, sizeof(fit), e.desc[0] ? e.desc : e.digits, FONT_BODYB, r.w - dw - 48);
+      c.text(r.x + 12, r.y + 6, fit, FONT_BODYB, TEXT);
+    }
+  }
+  c.resetClip();
+  int ms = Ui::macTabMaxScroll(m);
+  if (ms > 0) {  // a thin marker at the right edge
+    int th = v.h * v.h / (v.h + ms), ty = v.y + (v.h - th) * m.macTabScroll / ms;
+    c.fillRoundRect(v.x + v.w - 4, ty, 3, th, 1, EDGE);
+  }
+}
+
+void Ui::renderMacEdit(Canvas &c, const Model &m)
+{
+  const MacRow &e = m.mac[m.macEdit];
+  Rect dn = mdDone(), dl = mdDelete();
+  c.fillRoundRect(dn.x, dn.y, dn.w, dn.h, 12, isPressed(m, Act::MacDone) ? EDGE : CARD2);
+  iconChevron(c, dn.x + 14, dn.y + dn.h / 2, TEXT);
+  c.text(dn.x + 34, dn.y + 9, "Done", FONT_BODYB, TEXT);
+  c.fillRoundRect(dl.x, dl.y, dl.w, dl.h, 12, isPressed(m, Act::MacDelete) ? EDGE : CARD2);
+  c.text(dl.x + dl.w / 2, dl.y + 9, "Delete", FONT_BODY, RED, Align::Center);
+  char t[24];
+  snprintf(t, sizeof(t), "%d of %d", m.macEdit + 1, m.macCount);
+  c.text(204, 17, t, FONT_SMALL, DIM);
+
+  const char *labels[2] = { "Description", "DTMF digits: 0-9 * # A-D" };
+  const char *texts[2] = { e.desc, e.digits };
+  for (int f = 0; f < 2; f++) {
+    Rect r = mdField(f);
+    bool on = m.macField == f;
+    c.text(r.x + 2, r.y - 20, labels[f], FONT_SMALL, on ? TEXT : DIM);
+    snprintf(t, sizeof(t), "%d/20", (int)strlen(texts[f]));
+    c.text(r.x + r.w - 2, r.y - 20, t, FONT_SMALL, FAINT, Align::Right);
+    c.fillRoundRect(r.x, r.y, r.w, r.h, 8, CARD);
+    c.strokeRoundRect(r.x, r.y, r.w, r.h, 8, on ? 1.6f : 1.0f, on ? TEAL : EDGE);
+    const Font &tf = Canvas::textWidth(texts[f], FONT_BODY) <= r.w - 24 ? FONT_BODY : FONT_SMALL;
+    char fit[24];
+    ellipsize(fit, sizeof(fit), texts[f], tf, r.w - 24);
+    int w = c.text(r.x + 10, r.y + (&tf == &FONT_BODY ? 4 : 7), fit, tf, f ? TEAL : TEXT);
+    if (on && (m.nowMs / 500) % 2 == 0) c.fillRect(r.x + 12 + w, r.y + 6, 2, r.h - 12, TEAL);
+  }
+
+  for (int i = 0; i < KB_KEYS; i++) {
+    char ch = kbChar(i);
+    Rect r = kbRect(i);
+    bool usable = m.macField == 0 || kbForDigits(ch);
+    bool pr = usable && isPressed(m, Act::MacKey, ch);
+    bool shiftOn = ch == KB_SHIFT && m.macShift;
+    c.fillRoundRect(r.x, r.y, r.w, r.h, 7, pr ? EDGE : (shiftOn ? TEAL_D : CARD2));
+    Color fg = usable ? TEXT : FAINT;
+    char lab[8] = { ch, 0 };
+    const Font *f = &FONT_BODY;
+    if (ch == KB_BS) { snprintf(lab, sizeof(lab), "Del"); f = &FONT_SMALL; }
+    else if (ch == KB_SHIFT) { snprintf(lab, sizeof(lab), "Aa"); f = &FONT_SMALL; }
+    else if (ch == ' ') { snprintf(lab, sizeof(lab), "space"); f = &FONT_SMALL; fg = usable ? DIM : FAINT; }
+    else if (ch >= 'a' && ch <= 'z' && (m.macShift || m.macField == 1)) lab[0] = (char)(ch - 32);
+    c.text(r.x + r.w / 2, r.y + (f == &FONT_BODY ? r.h / 2 - 10 : r.h / 2 - 8), lab, *f, fg, Align::Center);
+  }
+}
+
 void Ui::renderSettings(Canvas &c, const Model &m)
 {
   const bool P = m.portrait;
@@ -882,7 +1046,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
     Rect t = sTab(P, i, P ? 0 : m.tabScroll);
     bool sel = m.tab == i;
     c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
-    if (P) c.text(t.x + t.w / 2, t.y + 7, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
+    if (P) c.text(t.x + t.w / 2, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
     else c.text(t.x + 12, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM);
   }
   if (!P) {
@@ -897,7 +1061,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
   c.fillRoundRect(cd.x, cd.y, cd.w, cd.h, 14, CARD);
 
   switch (m.tab) {
-    case 0: {  // Levels
+    case TAB_LEVELS: {  // Levels
       static const char *names[3] = { "Speaker", "Microphone", "Brightness" };
       const int vals[3] = { m.volume, m.micGain, m.brightness };
       const Act acts[3] = { Act::Volume, Act::MicGain, Act::Brightness };
@@ -911,7 +1075,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       }
       break;
     }
-    case 1: {  // Toggles
+    case TAB_TOGGLES: {  // Toggles
       Rect md = sMode(P);
       c.text(md.x + (P ? 12 : 8), md.y + 8, "Talk button", FONT_BODY, TEXT);
       int sx = P ? md.x + 22 : md.x + md.w - 124, sy = P ? md.y + 34 : md.y + 3;  // segmented: Hold | Latch
@@ -940,9 +1104,13 @@ void Ui::renderSettings(Canvas &c, const Model &m)
         c.fillRoundRect(sx + 2 + on * 32, sy + 2, 32, 24, 12, TEAL_D);
         for (int i = 0; i < 4; i++) c.text(sx + 18 + i * 32, sy + 6, lab[i], FONT_SMALL, i == on ? TEXT : DIM, Align::Center);
       }
+      Rect mk = sMacKeep(P);
+      if (P) c.text(mk.x + 12, mk.y + 10, "Keep macros", FONT_SMALL, TEXT);
+      else c.text(mk.x + 8, mk.y + 8, "Macro list stays open", FONT_BODY, TEXT);
+      sw(c, mk.x + mk.w - 56, mk.y + 5, m.macKeep);
       break;
     }
-    case 2: {  // Network
+    case TAB_NETWORK: {  // Network
       const char *labels[4] = { "Wi-Fi network", "Host name", "IP address", "Build" };
       char vals[4][40];
       snprintf(vals[0], sizeof(vals[0]), "%s", m.ssid[0] ? m.ssid : "not connected");
@@ -968,7 +1136,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       }
       break;
     }
-    case 3: {  // Audio: transmit equaliser
+    case TAB_AUDIO: {  // Audio: transmit equaliser
       if (P) c.text(cd.x + cd.w / 2, cd.y + 8, "TX equalizer", FONT_SMALL, DIM, Align::Center);
       else {
         c.text(548, 62, "TX equalizer", FONT_SMALL, TEXT);
@@ -996,7 +1164,8 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       c.text(fl.x + fl.w / 2, fl.y + 7, "Flat", FONT_BODY, DIM, Align::Center);
       break;
     }
-    case 4: renderSchedTab(c, m, cd); break;
+    case TAB_MACROS: renderMacTab(c, m); break;
+    case TAB_SCHEDULE: renderSchedTab(c, m, cd); break;
     default: renderAbout(c, m, cd); break;
   }
 }
@@ -1057,6 +1226,12 @@ void Ui::renderAbout(Canvas &c, const Model &m, const Rect &cd)
 
 // ---- touch -------------------------------------------------------------------------------------------------------------------
 
+int Ui::macTabMaxScroll(const Model &m)
+{
+  int over = macRows(m) * macStep(m.portrait) + 8 - macView(m.portrait).h;
+  return over > 0 ? over : 0;
+}
+
 int Ui::tabMaxScroll() { return TAB_COUNT * kRailStep - kRailH > 0 ? TAB_COUNT * kRailStep - kRailH : 0; }
 
 Hit Ui::hit(const Model &m, int x, int y)
@@ -1079,6 +1254,19 @@ Hit Ui::hit(const Model &m, int x, int y)
     }
     return {};
   }
+  if (m.screen == Screen::Settings && m.macEdit >= 0) {
+    if (mdDone().contains(x, y)) return { Act::MacDone, 0 };
+    if (mdDelete().contains(x, y)) return { Act::MacDelete, 0 };
+    for (int f = 0; f < 2; f++)
+      if (mdField(f).contains(x, y)) return { Act::MacField, f };
+    for (int i = 0; i < KB_KEYS; i++) {
+      char ch = kbChar(i);
+      if (!kbRect(i).contains(x, y)) continue;
+      if (m.macField == 1 && !kbForDigits(ch)) return {};
+      return { Act::MacKey, ch };
+    }
+    return {};
+  }
   if (m.screen == Screen::Settings) {
     const bool P = m.portrait;
     if (sBack(P).contains(x, y)) return { Act::Back, 0 };
@@ -1089,7 +1277,7 @@ Hit Ui::hit(const Model &m, int x, int y)
       if (sTab(P, i, P ? 0 : m.tabScroll).contains(x, y)) return { Act::Tab, i };
     }
     if (!sCard(P).contains(x, y)) return {};
-    if (m.tab == 0) {
+    if (m.tab == TAB_LEVELS) {
       for (int i = 0; i < 3; i++) {
         Rect r = sSliderRow(P, i);
         // landscape: the whole row right of the label; portrait: the band around the track under the label
@@ -1100,7 +1288,12 @@ Hit Ui::hit(const Model &m, int x, int y)
           return { acts[i], i == 1 ? micFromBar(v) : v };
         }
       }
-    } else if (m.tab == 1) {
+    } else if (m.tab == TAB_MACROS) {
+      if (macView(P).contains(x, y))
+        for (int i = 0; i < macRows(m); i++)
+          if (macRow(P, i, m.macTabScroll).contains(x, y)) return { Act::MacOpen, i };
+    } else if (m.tab == TAB_TOGGLES) {
+      if (sMacKeep(P).contains(x, y)) return { Act::MacKeep, 0 };
       if (sMode(P).contains(x, y)) return { Act::PttMode, 0 };
       if (sBeeps(P).contains(x, y)) return { Act::KeyBeeps, 0 };
       if (sPttLock(P).contains(x, y)) return { Act::PttLock, 0 };
@@ -1113,12 +1306,12 @@ Hit Ui::hit(const Model &m, int x, int y)
           if (kSaverMins[i] == m.saverMin) cur = i;
         return { Act::Saver, kSaverMins[(cur + 1) % 4] };  // a tap on the label steps to the next choice
       }
-    } else if (m.tab == 4) {
+    } else if (m.tab == TAB_SCHEDULE) {
       for (int i = 0; i < SCHED_MAX; i++) {
         if (schSwitch(P, i).contains(x, y)) return { Act::SchedToggle, i };
         if (schRow(P, i).contains(x, y)) return { Act::SchedOpen, i };
       }
-    } else if (m.tab == 3) {
+    } else if (m.tab == TAB_AUDIO) {
       if (sEqFlat(P).contains(x, y)) return { Act::EqFlat, 0 };
       for (int i = 0; i < 5; i++)
         if (eqBand(P, i).contains(x, y)) return { (Act)((int)Act::Eq1 + i), eqValue(P, y) };
@@ -1130,6 +1323,16 @@ Hit Ui::hit(const Model &m, int x, int y)
   if (m.locked) {  // locked: only the lock button, and the talk button while transmitting (to stop)
     if (MainLayout::lock(m.portrait).contains(x, y)) return { Act::Lock, 0 };
     if (m.tx && MainLayout::ptt(m.portrait).contains(x, y)) return { Act::Ptt, 0 };
+    return {};
+  }
+  if (m.macOpen && !m.portrait) {  // the chooser covers the screen: it takes every touch
+    if (MacLayout::close().contains(x, y)) return { Act::MacClose, 0 };
+    Rect ls = MacLayout::list();
+    if (ls.contains(x, y)) {
+      int row = (y - ls.y + m.macScroll) / MacLayout::rowH();
+      return row < m.macCount ? Hit{ Act::MacPick, row } : Hit{};
+    }
+    if (!MacLayout::panel().contains(x, y)) return { Act::MacClose, 0 };
     return {};
   }
   if (m.favOpen && !m.portrait) {  // the list covers the screen: it takes every touch

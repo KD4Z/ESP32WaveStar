@@ -74,9 +74,16 @@ int main(int argc, char **argv)
   m = base; m.screen = Screen::Settings; m.pressed = { Act::MicGain, 40 }; m.micGain = 40; m.pttLatch = true;
   shot("settings", m);
   for (int pt = 0; pt < 2; pt++) {
-    for (int tab = 1; tab < 6; tab++) {
+    for (int tab = 0; tab < TAB_COUNT; tab++) {
       m = base; m.portrait = pt; m.screen = Screen::Settings; m.tab = tab; m.pttLatch = true; m.pttLock = true;
-      if (tab == 4) {
+      if (tab == TAB_MACROS) {
+        static const char *const d[] = { "Repeater ID", "Link to 29332", "Disconnect all", "A very long macro name", "Status" };
+        static const char *const g[] = { "*1", "*329332", "*1", "*8123456789012345678", "*#" };
+        for (int k = 0; k < 5; k++) { snprintf(m.mac[k].desc, sizeof(m.mac[k].desc), "%s", d[k]); snprintf(m.mac[k].digits, sizeof(m.mac[k].digits), "%s", g[k]); }
+        m.macCount = 5;
+      }
+      m.macKeep = true;
+      if (tab == TAB_SCHEDULE) {
         m.sched[0] = { true, false, 7, 30, "29332", 60 };
         m.sched[1] = { true, true, 3, 0, "", 0 };
         m.sched[2] = { false, false, 19, 5, "55555", 0 };
@@ -101,17 +108,35 @@ int main(int argc, char **argv)
     }
   }
   // schedule editor (portrait only), a scrolled tab rail, and an empty list
-  m = base; m.portrait = true; m.screen = Screen::Settings; m.tab = 4; m.schedEdit = 0;
+  m = base; m.portrait = true; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.schedEdit = 0;
   m.sched[0] = { true, false, 7, 30, "29332", 60 };
   shot("p_sched_edit", m);
   m.sched[0].restart = true; m.sched[0].node[0] = 0;
   shot("p_sched_edit_restart", m);
-  m = base; m.screen = Screen::Settings; m.tab = 4; m.schedEdit = 0; m.sched[0] = { true, false, 7, 30, "29332", 60 };
+  m = base; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.schedEdit = 0; m.sched[0] = { true, false, 7, 30, "29332", 60 };
   shot("sched_edit", m);
   m.sched[0].restart = true;
   shot("sched_edit_restart", m);
-  m = base; m.screen = Screen::Settings; m.tab = 4; m.tabScroll = (int16_t)Ui::tabMaxScroll();
+  m = base; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.tabScroll = (int16_t)Ui::tabMaxScroll();
   shot("settings_rail_scrolled", m);
+  // macros: the editor on each field (with shift), the chooser, and a scrolled tab list
+  m = base; m.screen = Screen::Settings; m.tab = TAB_MACROS; m.macCount = 3; m.macEdit = 1; m.nowMs = 1000;
+  snprintf(m.mac[0].desc, sizeof(m.mac[0].desc), "Repeater ID"); snprintf(m.mac[0].digits, sizeof(m.mac[0].digits), "*1");
+  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 29332"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*329332");
+  snprintf(m.mac[2].desc, sizeof(m.mac[2].desc), "WWWWWWWWWWWWWWWWWWWW"); snprintf(m.mac[2].digits, sizeof(m.mac[2].digits), "*8123456789012345678");
+  shot("mac_edit_desc", m);
+  m.macField = 1; m.pressed = { Act::MacKey, '5' };
+  shot("mac_edit_digits", m);
+  m.macEdit = 2; m.macField = 0; m.macShift = true; m.pressed = {};
+  shot("mac_edit_long", m);
+  m = base; m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "29332"); m.macOpen = true; m.macCount = 3;
+  snprintf(m.mac[0].desc, sizeof(m.mac[0].desc), "Repeater ID"); snprintf(m.mac[0].digits, sizeof(m.mac[0].digits), "*1");
+  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 29332"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*329332");
+  snprintf(m.mac[2].desc, sizeof(m.mac[2].desc), "WWWWWWWWWWWWWWWWWWWW"); snprintf(m.mac[2].digits, sizeof(m.mac[2].digits), "*8123456789012345678");
+  m.pressed = { Act::MacPick, 1 };
+  shot("mac_chooser", m);
+  m.macKeep = true; m.macCount = MAC_MAX; for (int k = 3; k < MAC_MAX; k++) m.mac[k] = m.mac[k % 3]; m.macScroll = 100; m.pressed = {};
+  shot("mac_chooser_keep", m);
   m = base; m.screen = Screen::WifiSetup; snprintf(m.apName, sizeof(m.apName), "ESPWaveStar-1A2B");
   shot("wifi_setup", m);
   m = base; m.screen = Screen::Boot; snprintf(m.status, sizeof(m.status), "Starting audio\u2026");

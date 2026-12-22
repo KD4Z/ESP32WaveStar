@@ -26,6 +26,7 @@ using namespace ui;
 static constexpr int KEY_BS_CLEAR_MS = 700;
 static constexpr int FAV_LONG_MS = 600;  // press and hold the digit display this long to open the favourites
 static_assert(ui::FAV_MAX == fav::MAX, "the UI model and the favourites list must agree");
+static_assert(ui::MAC_MAX == macro::MAX, "the UI model and the macro list must agree");
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // bring-up
@@ -75,6 +76,7 @@ void App::setup()
   snprintf(lastNode_, sizeof(lastNode_), "%s", p.getString("last", cfg_.defaultNode).c_str());
   p.end();
   loadFavorites();
+  loadMacros();
 
   snprintf(m_.status, sizeof(m_.status), "Connecting to Wi-Fi\u2026");
   render(millis());
@@ -100,6 +102,7 @@ void App::applyAudioConfig()
   m_.keyBeeps = cfg_.keyBeeps;
   m_.pttLock = cfg_.pttLock;
   m_.autoReconnect = cfg_.autoReconnect;
+  m_.macKeep = cfg_.macroKeep;
   m_.saverMin = cfg_.saverMin;
   for (int i = 0; i < 5; i++) m_.eq[i] = cfg_.eq[i];
   audio_.setTxEq(cfg_.eq);
@@ -236,6 +239,7 @@ void App::loop()
   serviceSchedule(now);
   setBacklightFor(now);
   serviceNodeInfo(now);
+  serviceMacros(now);
   // The amplifier stays on while linked and while the screen is awake (on and not dimmed), so the first key beep after a
   // pause is not lost to the amplifier's start-up. It switches off 1.5 s after the screen dims or turns off.
   audio_.setSpeakerWanted(m_.link == Link::Connected || (displayOn_ && !dimmed_));
@@ -274,7 +278,7 @@ void App::updateOrientation(uint32_t now)
     if (orient_.current() != ui::Orient::Landscape) setOrientation(ui::Orient::Landscape);
     return;
   }
-  if (m_.favOpen) {  // the list needs the full width: landscape for as long as it is open, then the usual rules again
+  if (m_.favOpen || m_.macOpen || (m_.screen == Screen::Settings && m_.macEdit >= 0)) {  // the list and the macro editor need the full width: landscape for as long as they are open, then the usual rules again
     lockLandscapeForFavorites();
     return;
   }
@@ -431,6 +435,10 @@ void App::syncModel(uint32_t now)
       }
     }
     if (snap_.link != Link::Idle && snap_.link != Link::Failed && m_.favOpen) closeFavorites();
+    if (snap_.link != Link::Connected) {  // macros are for a live link only
+      macSend_.cancel();
+      if (m_.macOpen) closeMacros();
+    }
     dirty_ = true;
   }
   m_.link = snap_.link;
@@ -464,7 +472,7 @@ void App::syncModel(uint32_t now)
   m_.nowMs = now;
   if (WiFi.status() == WL_CONNECTED) {
     snprintf(m_.ip, sizeof(m_.ip), "%s", WiFi.localIP().toString().c_str());
-    if (m_.screen == Screen::Settings && m_.tab == 2) snprintf(m_.ssid, sizeof(m_.ssid), "%s", WiFi.SSID().c_str());
+    if (m_.screen == Screen::Settings && m_.tab == ui::TAB_NETWORK) snprintf(m_.ssid, sizeof(m_.ssid), "%s", WiFi.SSID().c_str());
   } else {
     m_.ip[0] = 0;
     m_.ssid[0] = 0;
@@ -477,7 +485,7 @@ void App::syncModel(uint32_t now)
 
 void App::render(uint32_t now)
 {
-  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == 5);  // About is animated
+  bool active = m_.link != Link::Idle || m_.pressed.act != Act::None || m_.toast[0] || m_.screen == Screen::Boot || (m_.screen == Screen::Settings && m_.tab == ui::TAB_ABOUT);  // About is animated
   uint32_t interval = saver_ ? 1000 : (active ? 50 : 200);
   if (!dirty_ && now - lastRender_ < interval) return;
   dirty_ = false;
@@ -635,24 +643,28 @@ void App::handleTouch(uint32_t now)
     scrollLastY_ = y;
     repeatMs_ = now + 450;  // the editor's steppers repeat after this
     const bool onRelease = down_.act == Act::OpenSettings || down_.act == Act::FavPick || down_.act == Act::FavClose || down_.act == Act::Field ||
+                           down_.act == Act::MacPick || down_.act == Act::MacClose || down_.act == Act::MacOpen ||
                            down_.act == Act::SchedOpen || down_.act == Act::SchedToggle || (down_.act == Act::Tab && !m_.portrait);
     if (down_.act != Act::None && !onRelease) onAction(down_, false);
   } else if (down && touching_ && !swallow_) {
     tcx_ = x;
     tcy_ = y;
-    if (m_.favOpen) {  // drag to scroll the list; a tap that stays put picks on release
-      int ms = ui::FavLayout::maxScroll(m_.favCount);
+    if (m_.favOpen || m_.macOpen) {  // drag to scroll the list; a tap that stays put picks on release
+      const bool fv = m_.favOpen;
+      int ms = fv ? ui::FavLayout::maxScroll(m_.favCount) : ui::MacLayout::maxScroll(m_.macCount);
       // a finger that wanders is a scroll only when the list can scroll and the touch began on a row; otherwise it is a tap
-      if (ms > 0 && down_.act == Act::FavPick && (abs(x - tx0_) > 14 || abs(y - ty0_) > 14)) favMoved_ = true;
+      if (ms > 0 && down_.act == (fv ? Act::FavPick : Act::MacPick) && (abs(x - tx0_) > 14 || abs(y - ty0_) > 14)) favMoved_ = true;
       if (favMoved_) {
-        m_.favScroll = (int16_t)constrain(m_.favScroll - (y - favLastY_), 0, ms);
+        int16_t &sc = fv ? m_.favScroll : m_.macScroll;
+        sc = (int16_t)constrain(sc - (y - favLastY_), 0, ms);
         m_.pressed = {};
         dirty_ = true;
       }
       favLastY_ = y;
     } else if (down_.act == Act::Field && !favLong_ && now - touchDownMs_ > FAV_LONG_MS && abs(x - tx0_) < 12 && abs(y - ty0_) < 12) {
       favLong_ = true;
-      openFavorites();
+      if (m_.link == Link::Connected) openMacros();
+      else openFavorites();
     }
     if (gearArmed_ && Ui::hit(m_, x, y).act != Act::OpenSettings) {  // slid off the gear: cancel and drop the highlight
       gearArmed_ = false;
@@ -663,6 +675,15 @@ void App::handleTouch(uint32_t now)
       if (abs(y - ty0_) > 8) scrollMoved_ = true;
       if (scrollMoved_) {
         m_.tabScroll = (int16_t)constrain(m_.tabScroll - (y - scrollLastY_), 0, Ui::tabMaxScroll());
+        m_.pressed = {};
+        dirty_ = true;
+      }
+      scrollLastY_ = y;
+    }
+    if (down_.act == Act::MacOpen) {  // the Macros tab's list scrolls under a finger that moves; a tap that stays put opens on release
+      if (abs(y - ty0_) > 8) scrollMoved_ = true;
+      if (scrollMoved_) {
+        m_.macTabScroll = (int16_t)constrain(m_.macTabScroll - (y - scrollLastY_), 0, Ui::macTabMaxScroll(m_));
         m_.pressed = {};
         dirty_ = true;
       }
@@ -682,9 +703,10 @@ void App::handleTouch(uint32_t now)
   } else if (!down && touching_) {
     touching_ = false;
     if (!swallow_) {
-      const bool wasFav = m_.favOpen;
-      if (wasFav && !favMoved_ && (down_.act == Act::FavPick || down_.act == Act::FavClose)) onAction(down_, false);
-      if ((down_.act == Act::SchedOpen || down_.act == Act::SchedToggle || (down_.act == Act::Tab && !m_.portrait)) && !scrollMoved_ &&
+      const bool wasFav = m_.favOpen || m_.macOpen;
+      if (wasFav && !favMoved_ && (down_.act == Act::FavPick || down_.act == Act::FavClose || down_.act == Act::MacPick || down_.act == Act::MacClose))
+        onAction(down_, false);
+      if ((down_.act == Act::MacOpen || down_.act == Act::SchedOpen || down_.act == Act::SchedToggle || (down_.act == Act::Tab && !m_.portrait)) && !scrollMoved_ &&
           Ui::hit(m_, tcx_, tcy_) == down_)
         onAction(down_, false);
       if (down_.act == Act::Ptt && !cfg_.pttLatch) pttUp();
@@ -727,6 +749,44 @@ void App::onAction(const Hit &h, bool fromDrag)
       closeFavorites();
       break;
     case Act::FavClose: closeFavorites(); break;
+    case Act::MacPick:
+      if (h.arg >= 0 && h.arg < macs_.count() && m_.link == Link::Connected) {
+        if (macSend_.add(macs_.at(h.arg).digits, millis())) {
+          char t[40];
+          snprintf(t, sizeof(t), "Sending %s", macs_.at(h.arg).desc[0] ? macs_.at(h.arg).desc : macs_.at(h.arg).digits);
+          toast(t, 1500);
+        } else toast("Still sending: wait a moment", 1500);
+      }
+      if (!cfg_.macroKeep) closeMacros();
+      break;
+    case Act::MacClose: closeMacros(); break;
+    case Act::MacOpen:
+      if (h.arg == macs_.count()) {  // the Add row
+        if (macs_.add() < 0) { toast("The list holds 16 macros"); break; }
+        syncMacModel();
+      }
+      if (h.arg >= 0 && h.arg < macs_.count()) {
+        m_.macEdit = (int8_t)h.arg;
+        m_.macField = 0;
+        m_.macShift = !macs_.at(h.arg).desc[0];
+        lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
+      }
+      break;
+    case Act::MacDone: macFinishEdit(); break;
+    case Act::MacDelete:
+      if (m_.macEdit >= 0) macs_.removeAt(m_.macEdit);
+      m_.macEdit = -1;
+      saveMacros();
+      syncMacModel();
+      break;
+    case Act::MacField:
+      m_.macField = (uint8_t)(h.arg ? 1 : 0);
+      break;
+    case Act::MacKey: macKey((char)h.arg); break;
+    case Act::MacKeep:
+      cfg_.macroKeep = m_.macKeep = !m_.macKeep;
+      cfgDirty_ = true;
+      break;
     case Act::Field: break;  // only a long press does anything (see handleTouch)
     case Act::Connect: onConnectPressed(); break;
     case Act::Ptt: pttDown(); break;
@@ -736,6 +796,7 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::Back:
       if (m_.screen == Screen::WifiSetup) closePortal();
       else {
+        if (m_.macEdit >= 0) macFinishEdit();
         m_.screen = Screen::Main;
         m_.schedEdit = -1;
         cfg_.brightness = m_.brightness;
@@ -870,14 +931,8 @@ void App::onKey(char c)
 {
   size_t n = strlen(m_.typed);
   if (m_.link == Link::Connected) {  // while linked the keypad is a DTMF pad (e.g. *3 connects another node on a hub)
-    session_.dtmf(c);
-    if (n >= sizeof(m_.typed) - 1) {
-      memmove(m_.typed, m_.typed + 1, n);
-      n--;
-    }
-    m_.typed[n] = c;
-    m_.typed[n + 1] = 0;
-    if (cfg_.keyBeeps) audio_.keyBeep(c);
+    macClearAt_ = 0;  // what is typed by hand stays
+    dtmfOut(c, cfg_.keyBeeps);
     return;
   }
   if (!isdigit((unsigned char)c)) {
@@ -1135,6 +1190,8 @@ void App::setLocked(bool on)
 {
   if (on) {
     if (m_.favOpen) closeFavorites();
+    if (m_.macOpen) closeMacros();
+    if (m_.macEdit >= 0) macFinishEdit();
     if (m_.screen == Screen::Settings) m_.screen = Screen::Main;
   }
   m_.locked = on;
@@ -1275,6 +1332,173 @@ bool App::applyFavorites(const String &body, String &err)
   return true;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// macros
+// ---------------------------------------------------------------------------------------------------------------------------
+
+static constexpr size_t MAC_TEXT_MAX = macro::MAX * (macro::DESC_LEN + macro::DIGITS_LEN + 4) + 1;
+
+void App::loadMacros()
+{
+  Preferences p;
+  p.begin("wavestar", true);
+  String t = p.getString("mac", "");
+  p.end();
+  macs_.parse(t.c_str());
+  syncMacModel();
+}
+
+void App::saveMacros()
+{
+  static char buf[MAC_TEXT_MAX];
+  macs_.serialize(buf, sizeof(buf));
+  Preferences p;
+  p.begin("wavestar", false);
+  if (p.getString("mac", "\x01") != buf) p.putString("mac", buf);  // flash is written only when the list changed
+  p.end();
+}
+
+void App::syncMacModel()
+{
+  m_.macCount = (uint8_t)macs_.count();
+  for (int i = 0; i < macs_.count(); i++) {
+    snprintf(m_.mac[i].desc, sizeof(m_.mac[i].desc), "%s", macs_.at(i).desc);
+    snprintf(m_.mac[i].digits, sizeof(m_.mac[i].digits), "%s", macs_.at(i).digits);
+  }
+  int ms = ui::MacLayout::maxScroll(m_.macCount);
+  if (m_.macScroll > ms) m_.macScroll = (int16_t)ms;
+  ms = Ui::macTabMaxScroll(m_);
+  if (m_.macTabScroll > ms) m_.macTabScroll = (int16_t)ms;
+  if (m_.macEdit >= m_.macCount) m_.macEdit = -1;
+  dirty_ = true;
+}
+
+void App::openMacros()
+{
+  if (m_.link != Link::Connected) return;
+  if (macs_.count() == 0) {
+    toast("No macros yet: add them in Settings > Macros", 3000);
+    return;
+  }
+  syncMacModel();
+  m_.macScroll = 0;
+  m_.macOpen = true;
+  m_.pressed = {};
+  lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
+  dirty_ = true;
+}
+
+void App::closeMacros()
+{
+  m_.macOpen = false;
+  m_.pressed = {};
+  dirty_ = true;
+}
+
+void App::macFinishEdit()
+{
+  int i = m_.macEdit;
+  m_.macEdit = -1;
+  if (i >= 0 && i < macs_.count()) {
+    macro::Entry &e = macs_.at(i);
+    macro::cleanDesc(e.desc, sizeof(e.desc), e.desc);
+    if (!e.digits[0]) {  // nothing to send: not kept
+      if (e.desc[0]) toast("Macro dropped: it has no digits", 2500);
+      macs_.removeAt(i);
+    }
+  }
+  saveMacros();
+  syncMacModel();
+}
+
+void App::macKey(char ch)
+{
+  int i = m_.macEdit;
+  if (i < 0 || i >= macs_.count()) return;
+  if (ch == 14) {  // shift
+    m_.macShift = !m_.macShift;
+    return;
+  }
+  macro::Entry &e = macs_.at(i);
+  const bool dig = m_.macField == 1;
+  char *buf = dig ? e.digits : e.desc;
+  const size_t cap = dig ? sizeof(e.digits) : sizeof(e.desc), n = strlen(buf);
+  if (ch == '\b') {
+    if (n) buf[n - 1] = 0;
+  } else {
+    if (dig) {
+      if (ch >= 'a' && ch <= 'd') ch = (char)(ch - 'a' + 'A');
+      if (!macro::validDigit(ch)) return;
+    } else if (m_.macShift && ch >= 'a' && ch <= 'z') {
+      ch = (char)(ch - 'a' + 'A');
+    }
+    if (n + 1 >= cap) {
+      toast("20 characters at most", 1200);
+      return;
+    }
+    buf[n] = ch;
+    buf[n + 1] = 0;
+  }
+  if (!dig) {  // a capital at the start of the description and of each word, unless shift was toggled by hand
+    size_t k = strlen(e.desc);
+    m_.macShift = k == 0 || e.desc[k - 1] == ' ';
+  }
+  if (cfg_.keyBeeps) audio_.keyBeep(macro::validDigit(ch) ? ch : '5');
+  syncMacModel();
+}
+
+void App::dtmfOut(char c, bool beep)
+{
+  size_t n = strlen(m_.typed);
+  session_.dtmf(c);
+  if (n >= sizeof(m_.typed) - 1) {
+    memmove(m_.typed, m_.typed + 1, n);
+    n--;
+  }
+  m_.typed[n] = c;
+  m_.typed[n + 1] = 0;
+  if (beep) audio_.keyBeep(c);
+  dirty_ = true;
+}
+
+// one digit at a time, so each is a tone of its own (the IAX client ends a tone when the next one begins)
+void App::serviceMacros(uint32_t now)
+{
+  if (macClearAt_ && (int32_t)(now - macClearAt_) >= 0 && !macSend_.busy()) {  // 3 s after the last digit: clear the display
+    macClearAt_ = 0;
+    m_.typed[0] = 0;
+    dirty_ = true;
+  }
+  if (!macSend_.busy()) return;
+  if (m_.link != Link::Connected) {
+    macSend_.cancel();
+    return;
+  }
+  char c = macSend_.next(now);
+  if (c) {
+    dtmfOut(c, cfg_.keyBeeps);  // the tone is heard on the speaker as it goes out, if key beeps are on
+    macClearAt_ = now + 3000;
+  }
+}
+
+String App::macrosText()
+{
+  static char buf[MAC_TEXT_MAX];
+  macs_.serialize(buf, sizeof(buf));
+  return String(buf);
+}
+
+bool App::applyMacros(const String &body, String &err)
+{
+  int skipped = macs_.parse(body.c_str());
+  saveMacros();
+  m_.macEdit = -1;
+  if (m_.macOpen) closeMacros();  // the open list would show the old one
+  syncMacModel();
+  if (skipped) err = String(skipped) + " line(s) skipped (digits are 0-9 * # A-D, at most 20; 16 macros)";
+  return true;
+}
+
 bool App::applyConfig(const String &body, String &err)
 {
   if (!cfg_.apply(body, err)) return false;
@@ -1301,6 +1525,11 @@ bool App::command(const String &name, const String &arg, String &reply)
     toggleMute();
   } else if (name == "dtmf" && arg.length() == 1) {
     session_.dtmf(arg[0]);
+  } else if (name == "dtmfs") {  // a string of digits, paced (the web page's macro Send button)
+    char dg[macro::DIGITS_LEN];
+    if (m_.link != Link::Connected) { reply = "not connected"; return false; }
+    if (!macro::cleanDigits(dg, sizeof(dg), arg.c_str()) || !dg[0]) { reply = "digits are 0-9 * # A-D"; return false; }
+    if (!macSend_.add(dg, millis())) { reply = "still sending"; return false; }
   } else if (name == "loopback") {
     audio_.setLoopback(!audio_.loopback());
     reply = audio_.loopback() ? "loopback on: use headphones or keep the volume low, it can howl" : "loopback off";

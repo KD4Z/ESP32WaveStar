@@ -79,6 +79,13 @@ that and calls the noted node again; a restart event reboots. While a scheduled 
 (`App::arOn`). A hang-up or connect by hand cancels the stay and forgets the noted node. Editing is on the web page (Schedule section) and on the device (Settings > Schedule), in landscape or portrait: the list opens a full-screen
 editor laid out for each. The Settings tab rail scrolls in landscape.
 
+## Macros
+
+`net/Macros.h` (portable) holds up to 16 macros (description and DTMF digits, 20 characters each) as text lines `description<TAB>digits` (NVS key `mac`, and `/api/macros`)
+and a `Sender` that paces digits one per 180 ms (the IAX client ends a tone when the next begins, so digits cannot go out back to back). A long press on the digit
+display opens the macro chooser while linked and the favourites while not; both are landscape-only panels and the app turns the screen for as long as they or the
+macro editor are open. Settings tab order: Levels, Audio, Macros, Toggles, Schedule, Network, About (`ui::TAB_*`).
+
 ## Adding things
 
 - A setting: one line in the `fields()` table in `net/Config.cpp` (NVS, text form and validation all follow), one entry in `F` in

@@ -47,6 +47,19 @@ struct FavLayout {
   }
 };
 
+// The macro chooser: the same panel as the favourites list, rows one line each.
+struct MacLayout {
+  static Rect panel() { return FavLayout::panel(); }
+  static Rect close() { return FavLayout::close(); }
+  static Rect list() { return FavLayout::list(); }
+  static int rowH() { return 38; }
+  static int maxScroll(int n)
+  {
+    int over = n * rowH() - list().h;
+    return over > 0 ? over : 0;
+  }
+};
+
 class Ui {
  public:
   static void render(gfx::Canvas &c, const Model &m);
@@ -55,6 +68,8 @@ class Ui {
   // Same control while a finger drags (sliders follow the finger outside their row); None for other controls.
   // the tab rail (landscape) scrolls: how far it can go
   static int tabMaxScroll();
+  // the Macros tab's list (one row per macro and an "Add" row) scrolls: how far it can go
+  static int macTabMaxScroll(const Model &m);
   static Hit drag(const Model &m, const Hit &start, int x, int y);
 
  private:
@@ -68,6 +83,9 @@ class Ui {
   static void renderAbout(gfx::Canvas &c, const Model &m, const Rect &card);
   static void renderTouchTest(gfx::Canvas &c, const Model &m);
   static void renderFavorites(gfx::Canvas &c, const Model &m);
+  static void renderMacChooser(gfx::Canvas &c, const Model &m);
+  static void renderMacTab(gfx::Canvas &c, const Model &m);
+  static void renderMacEdit(gfx::Canvas &c, const Model &m);
 };
 
 }  // namespace ui

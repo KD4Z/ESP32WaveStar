@@ -21,7 +21,7 @@ button.go{background:#15803d}button.stop{background:#b91c1c}button.pri{backgroun
 .hint{font-size:12px;color:var(--dim);margin-top:3px}.warn{background:#3d2a07;color:#fbbf24;border-radius:10px;padding:10px 14px;margin-bottom:14px;display:none}
 pre{background:#080b0f;border-radius:10px;padding:12px;overflow:auto;max-height:220px;font-size:12px;margin:0;color:#9fb0c3}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13px}.kv span:nth-child(odd){color:var(--dim)}
-#msg,#favmsg{margin-left:10px;font-size:13px}
+#msg,#favmsg,#macmsg{margin-left:10px;font-size:13px}
 table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--dim);font-weight:400;text-align:left;padding:0 4px 4px}td{padding:3px 4px}td input{padding:6px 8px;font-size:13px}
 td:nth-child(5) input{min-width:230px}
 #favt{table-layout:fixed;min-width:680px}#favt td input:not([type=checkbox]){width:100%!important;box-sizing:border-box!important;min-width:0}td input[type=checkbox]{transform:scale(1.2);margin:0 0 0 6px}button.ib{padding:5px 10px;font-size:13px}
@@ -48,6 +48,11 @@ td:nth-child(5) input{min-width:230px}
 <div style="overflow-x:auto"><table id="favt"></table></div>
 <div class="row" style="margin-top:12px"><button onclick="favAdd()">Add node</button><button onclick="favLook()">Look up callsigns</button><button class="pri" onclick="favSave()">Save favorites</button><button onclick="favExport()">Export</button><button onclick="$('favfile').click()">Import</button><input type="file" id="favfile" accept=".json,.txt,.tsv,application/json,text/plain" style="display:none" onchange="favImport(this)"><span id="favmsg"></span></div></div>
 
+<div class="card"><h2>Macros</h2>
+<div class="hint" style="margin:-4px 0 12px">DTMF digit strings to send to the node you are linked to. On the device, press and hold the digit display while linked and tap one. Digits: 0-9 * # A-D (up to 20); description up to 20 characters; 16 macros.</div>
+<div style="overflow-x:auto"><table id="mact"></table></div>
+<div class="row" style="margin-top:12px"><button onclick="macAdd()">Add macro</button><button class="pri" onclick="macSave()">Save macros</button><span id="macmsg"></span></div></div>
+
 <div class="card"><h2>Link map</h2><div id="mapnote" class="hint" style="margin:-4px 0 8px"></div><div style="position:relative"><svg id="map" viewBox="0 0 900 560" style="width:100%;height:auto;display:none"></svg><div id="maptip" style="position:absolute;display:none;pointer-events:none;background:#1c2632;border:1px solid #2dd4bf;border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>
 
 <div class="card"><h2>Diagnostics</h2><div class="row" style="margin-bottom:12px">
@@ -57,7 +62,7 @@ td:nth-child(5) input{min-width:230px}
 <script>
 const F={station:[['callsign','Callsign','text'],['node','Your node number','text','The AllStarLink node number this device calls from. Web Transceiver: only used to pick the IAX secret'],['nodePassword','Node password','secret','Only needed to register with allstarlink.org']],
 calls:[['authMode','Connection type','sel',['Standard IAX2 (your own node)','Web Transceiver (AllStarLink portal login)']],['aslUser','Portal callsign (Web Transceiver)','text','Your allstarlink.org login. Not the node settings below'],['aslPass','Portal password (Web Transceiver)','secret','Your allstarlink.org website password'],['iaxUser','IAX user','text','Standard IAX2 only. "radio" for most public nodes'],['iaxSecret','IAX secret','secret','Standard IAX2: the node secret, blank if none. Web Transceiver: the changed allstar-public secret of your own node, the Station node number, sent only when you call that node'],['hubHost','Fixed server (optional)','text','host or host:port. Calls this server for every node instead of looking the node up'],['defaultNode','Default node','text','Used by Redial on the device'],['dirDomain','Directory domain','text'],['allowPlaintext','Accept plaintext authentication','bool','Sends the secret unencrypted. Only if the node offers nothing else'],['registerAsl','Register with allstarlink.org','bool','Makes this node number point to this device']],
-audio:[['volume','Speaker volume (0-100)','num'],['micGain','Microphone gain (0-100)','num'],['micChannel','Microphone','sel',['MIC1','MIC2','Both']],['pttLatch','Latching talk button','bool','Tap to talk, tap to stop'],['keyBeeps','Key beeps','bool'],['autoReconnect','Auto reconnect','bool','Redial the last node when the link drops: every 5 s for 10 tries, then every 60 s for 10 tries, then every 10 minutes'],['pttLock','Lock Screen during PTT (portrait)','bool','Pressing the talk button while upright locks the touch screen; turning the device to landscape unlocks'],['eq1','TX equalizer 200 Hz (0-100, 50 = flat)','num'],['eq2','TX equalizer 500 Hz','num'],['eq3','TX equalizer 1 kHz','num'],['eq4','TX equalizer 2 kHz','num'],['eq5','TX equalizer 3.2 kHz','num'],['txTimeoutS','Transmit time-out (s, 0 = off)','num'],['jitterMin','Receive buffer min (x20 ms)','num'],['jitterMax','Receive buffer max (x20 ms)','num']],
+audio:[['volume','Speaker volume (0-100)','num'],['micGain','Microphone gain (0-100)','num'],['micChannel','Microphone','sel',['MIC1','MIC2','Both']],['pttLatch','Latching talk button','bool','Tap to talk, tap to stop'],['keyBeeps','Key beeps','bool'],['autoReconnect','Auto reconnect','bool','Redial the last node when the link drops: every 5 s for 10 tries, then every 60 s for 10 tries, then every 10 minutes'],['macroKeep','Keep the macro list open','bool','After a macro is sent from the device, leave the list open so another can be sent at once'],['pttLock','Lock Screen during PTT (portrait)','bool','Pressing the talk button while upright locks the touch screen; turning the device to landscape unlocks'],['eq1','TX equalizer 200 Hz (0-100, 50 = flat)','num'],['eq2','TX equalizer 500 Hz','num'],['eq3','TX equalizer 1 kHz','num'],['eq4','TX equalizer 2 kHz','num'],['eq5','TX equalizer 3.2 kHz','num'],['txTimeoutS','Transmit time-out (s, 0 = off)','num'],['jitterMin','Receive buffer min (x20 ms)','num'],['jitterMax','Receive buffer max (x20 ms)','num']],
 sched:[1,2,3,4,5,6].map(i=>['ev'+i,'Event '+i,'ev']),
 device:[['brightness','Screen brightness (5-100)','num'],['dimSeconds','Dim after (s, 0 = never)','num'],['saverMin','Screen saver after (min: 0 = off, 5, 15 or 30)','num'],['tz','Time zone','tz','Used by the screen saver clock and the schedule. Pick one, or type a POSIX time zone string'],['hostname','Host name','text','Takes effect after a restart'],['adminPass','Web password','secret','User name is "admin"']]};
 const $=id=>document.getElementById(id),v=id=>$(id).value;
@@ -113,6 +118,14 @@ try{const r=await fetch('https://stats.allstarlink.org/api/stats/'+e.node);if(!r
 const fr=t(j.node_frequency),si=t(sv.SiteName);
 if(!e.label)e.label=t(j.callsign);if(!e.server)e.server=t(sv.Server_Name);if(!e.desc)e.desc=fr&&si&&fr!==si?fr+' - '+si:(fr||si);if(!e.loc)e.loc=t(sv.Location);n++}catch(x){bad++}}
 favRender();favMsg('Looked up '+n+(bad?', '+bad+' not found':'')+'. Save to keep them.',bad===0)}
+let MAC=[];
+function macRender(){$('mact').innerHTML='<tr><th style="width:84px"></th><th>Description</th><th style="width:230px">DTMF digits</th><th style="width:150px"></th></tr>'+MAC.map((e,i)=>`<tr><td><button class="ib" onclick="macMove(${i},-1)">&uarr;</button><button class="ib" onclick="macMove(${i},1)">&darr;</button></td><td><input maxlength="20" value="${esc(e.desc)}" oninput="MAC[${i}].desc=this.value"></td><td><input maxlength="20" value="${esc(e.digits)}" oninput="MAC[${i}].digits=this.value.toUpperCase()"></td><td><button class="ib" onclick="cmd('dtmfs',MAC[${i}].digits)">Send</button><button class="ib" onclick="MAC.splice(${i},1);macRender()">Delete</button></td></tr>`).join('')}
+function macMove(i,d){const j=i+d;if(j<0||j>=MAC.length)return;[MAC[i],MAC[j]]=[MAC[j],MAC[i]];macRender()}
+function macAdd(){if(MAC.length>=16){alert('The list holds 16 macros');return}MAC.push({desc:'',digits:''});macRender()}
+function macMsg(t,ok){const m=$('macmsg');m.textContent=t;m.style.color=ok?'#22c55e':'#f08a8a'}
+async function macLoad(){const t=await(await fetch('/api/macros')).text();MAC=t.split('\n').filter(l=>l).map(l=>{const f=l.split('\t');return{desc:f[0]||'',digits:f[1]||''}});macRender()}
+async function macSave(){const b=MAC.filter(e=>e.digits.trim()).map(e=>[e.desc,e.digits].map(x=>String(x).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n')+'\n';
+const r=await fetch('/api/macros',{method:'POST',body:b});const t=await r.text();macMsg(r.ok?(t==='ok'?'Saved':'Saved. '+t):t,r.ok);if(r.ok)macLoad()}
 // Link map: this device -> the node we called (hub) -> every node the hub reports as linked. Entries are mode letter + node:
 // T transceive, R receive only (monitor), C connecting.
 // Callsign lookups for the map go through the device. The listing site answers a burst with HTTP 429, so ask one node at a time, back off when told to, and keep
@@ -183,5 +196,5 @@ for(const d of DOTS){const dx=d[0]-q.x,dy=d[1]-q.y,dd=dx*dx+dy*dy;if(dd<bd){bd=d
 if(!best){t.style.display='none';return}
 const b=sv.parentNode.getBoundingClientRect();t.textContent=best[2];t.style.display='block';t.style.left=Math.max(0,Math.min(ev.clientX-b.left+12,b.width-t.offsetWidth-4))+'px';t.style.top=(ev.clientY-b.top+14)+'px'});
 $('map').addEventListener('mouseleave',()=>{$('maptip').style.display='none'});
-build();$('c_authMode').onchange=sync;load();favLoad();poll();setInterval(poll,1500);
+build();$('c_authMode').onchange=sync;load();favLoad();macLoad();poll();setInterval(poll,1500);
 </script></body></html>)HTML";

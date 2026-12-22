@@ -14,6 +14,7 @@
 #include "../hw/TouchPanel.h"
 #include "../net/Config.h"
 #include "../net/Favorites.h"
+#include "../net/Macros.h"
 #include "../net/Schedule.h"
 #include "../net/NodeInfo.h"
 #include "../net/WebUi.h"
@@ -35,6 +36,8 @@ class App : public web::Api {
   bool applyConfig(const String &body, String &err) override;
   String favoritesText() override;
   bool applyFavorites(const String &body, String &err) override;
+  String macrosText() override;
+  bool applyMacros(const String &body, String &err) override;
   bool command(const String &name, const String &arg, String &reply) override;
   const char *adminPassword() override { return cfg_.adminPass; }
   const uint16_t *frame() override { return fb_; }
@@ -65,6 +68,15 @@ class App : public web::Api {
   void openFavorites();
   void closeFavorites();
   void lockLandscapeForFavorites();
+  void loadMacros();
+  void saveMacros();
+  void syncMacModel();
+  void openMacros();
+  void closeMacros();
+  void macFinishEdit();          // leaves the editor: drops an empty macro and saves the list
+  void macKey(char ch);
+  void serviceMacros(uint32_t now);
+  void dtmfOut(char c, bool beep);  // one DTMF digit to the far end, shown in the digit display
   void serviceNodeInfo(uint32_t now);
   void pttDown();
   void pttUp();
@@ -154,6 +166,10 @@ class App : public web::Api {
   fav::List favs_;
   bool favMoved_ = false, favLong_ = false;
   int favLastY_ = 0;
+  // macros: the list (kept in NVS) and the digits waiting to be sent
+  macro::List macs_;
+  macro::Sender macSend_;
+  uint32_t macClearAt_ = 0;  // when the digit display is cleared after a macro (0 = not pending)
   char lookupNode_[12] = "";
   uint32_t lookupAt_ = 0;
   int rssiDbm_ = 0;

@@ -25,6 +25,13 @@ enum class Act : uint8_t {
   SchedDurDn, SchedDurUp,
   SchedAction,  // editor: arg 0 = connect, 1 = restart
   SchedKey,     // editor keypad: a digit, or '<' for backspace
+  MacPick,   // a row of the macro chooser (arg = row); acts on release, so a drag can scroll instead
+  MacClose,  // the chooser's close button, or a tap outside it
+  MacOpen,   // Macros tab: a row of the list opens its editor (arg = row; arg = count is the "Add" row); acts on release
+  MacDone, MacDelete,  // editor: close (saves), delete this macro
+  MacField,  // editor: pick the field to type in (arg 0 = description, 1 = DTMF digits)
+  MacKey,    // editor keyboard: a character, '\b' backspace or '\x0e' shift
+  MacKeep,   // Toggles: keep the chooser open after sending
   Saver,     // the screen saver choice (arg = minutes: 0, 5, 15 or 30)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
@@ -35,7 +42,9 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 6;
+constexpr int TAB_COUNT = 7;
+// Settings tabs, in the order of the rail
+constexpr uint8_t TAB_LEVELS = 0, TAB_AUDIO = 1, TAB_MACROS = 2, TAB_TOGGLES = 3, TAB_SCHEDULE = 4, TAB_NETWORK = 5, TAB_ABOUT = 6;
 constexpr int SCHED_MAX = 6;  // = sched::MAX (checked in the app)
 // stay lengths the editor steps through, in minutes; 0 = unlimited
 constexpr uint16_t SCHED_DURS[] = { 0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440 };
@@ -50,6 +59,11 @@ constexpr int FAV_MAX = 16;  // = fav::MAX (checked in the app)
 struct FavRow {
   char node[12] = "", label[16] = "", server[24] = "", desc[40] = "", loc[24] = "";
   bool keep = false;
+};
+
+constexpr int MAC_MAX = 16;  // = macro::MAX (checked in the app)
+struct MacRow {
+  char desc[21] = "", digits[21] = "";
 };
 
 struct Model {
@@ -74,7 +88,7 @@ struct Model {
   uint8_t volume = 60, micGain = 50, brightness = 80;
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
-  uint8_t tab = 0;            // Settings: 0 Levels, 1 Toggles, 2 Network, 3 Audio, 4 Schedule, 5 About
+  uint8_t tab = 0;            // Settings: one of the TAB_ constants
   uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser sliders
   char ssid[33] = "";         // Wi-Fi network we are on
   bool locked = false;        // screen lock: every touch but the lock button is ignored
@@ -103,6 +117,15 @@ struct Model {
   uint8_t favCount = 0;
   int16_t favScroll = 0;      // pixels the list is scrolled
   FavRow fav[FAV_MAX];
+  bool macOpen = false;       // the macro chooser is showing over the keypad (only while linked)
+  uint8_t macCount = 0;
+  int16_t macScroll = 0;      // chooser: pixels scrolled
+  int16_t macTabScroll = 0;   // Macros tab: pixels scrolled
+  int8_t macEdit = -1;        // Settings, Macros tab: the macro being edited, -1 = the list
+  uint8_t macField = 0;       // editor: 0 description, 1 DTMF digits
+  bool macShift = false;      // editor: the next letter is a capital
+  bool macKeep = false;       // the chooser stays open after a macro is sent
+  MacRow mac[MAC_MAX];
   Hit pressed;                // the control under the finger, drawn pressed
   uint32_t nowMs = 0;         // animation clock
 };

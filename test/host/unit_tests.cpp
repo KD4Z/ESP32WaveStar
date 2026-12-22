@@ -10,6 +10,7 @@
 #include "../../firmware/src/net/AppAuthProto.h"
 #include "../../firmware/src/net/Favorites.h"
 #include "../../firmware/src/net/Schedule.h"
+#include "../../firmware/src/net/Macros.h"
 #include "../../firmware/src/net/StatsScan.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
@@ -669,7 +670,7 @@ static void testSaverUi()
   using namespace ui;
   Model m;
   m.screen = Screen::Settings;
-  m.tab = 1;
+  m.tab = TAB_TOGGLES;
   for (int p = 0; p < 2; p++) {
     m.portrait = p;
     int sx = p ? 20 : 234, sy = p ? 382 : 131, lx = p ? 20 : 130, ly = p ? 356 : 134;  // selector origin; a point on the label
@@ -720,18 +721,20 @@ static void testScheduleUi()
   Model m;
   m.screen = Screen::Settings;
   m.tab = 0;
-  // landscape: the rail has six tabs, the sixth reachable only by scrolling
+  // landscape: the rail has seven tabs, the last reachable only by scrolling
   CHECK(Ui::tabMaxScroll() > 0);
   CHECK(Ui::hit(m, 20, 52 + 5 * 23 + 5).act != Act::Tab);                       // below the window: nothing
   m.tabScroll = (int16_t)Ui::tabMaxScroll();
-  CHECK(Ui::hit(m, 20, 52 + 5 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, 5 }));  // scrolled into view
+  CHECK(Ui::hit(m, 20, 52 + 6 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, 6 }));  // scrolled into view
   CHECK(Ui::hit(m, 20, 52 + 2 - m.tabScroll + 0 * 23).act != Act::Tab || true);
-  // portrait: all six tabs show without scrolling
+  // portrait: all seven tabs show without scrolling, three to a row
   m = Model();
   m.screen = Screen::Settings;
   m.portrait = true;
   m.tab = 4;
-  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 92 + 30 + 5) == (Hit{ Act::Tab, 5 }));
+  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 84 + 24 + 5) == (Hit{ Act::Tab, 5 }));
+  CHECK(Ui::hit(m, 8 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, 6 }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_AUDIO }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_MACROS }));
   // the list: a row opens, its switch toggles
   CHECK(Ui::hit(m, 40, 160 + 2 * 62 + 20) == (Hit{ Act::SchedOpen, 2 }));
   CHECK(Ui::hit(m, 150, 160 + 2 * 62 + 10) == (Hit{ Act::SchedToggle, 2 }));
@@ -812,6 +815,119 @@ static void testFavoritesUi()
   CHECK(Ui::hit(p, pk.x + 5, pk.y + 5).act == Act::Key);
 }
 
+static void testMacros()
+{
+  using macro::List;
+  List l;
+  CHECK(l.parse("Repeater ID\t*1\nLink 29332\t*329332\n") == 0 && l.count() == 2);
+  CHECK(!strcmp(l.at(0).desc, "Repeater ID") && !strcmp(l.at(0).digits, "*1") && !strcmp(l.at(1).digits, "*329332"));
+  char buf[600];
+  l.serialize(buf, sizeof(buf));
+  CHECK(!strcmp(buf, "Repeater ID\t*1\nLink 29332\t*329332\n"));
+  // digits: case folded, spaces and dashes dropped, anything else rejects the line; no digits rejects it; no description is fine
+  CHECK(l.parse("a\t*a b-c#d\n") == 0 && !strcmp(l.at(0).digits, "*ABC#D"));
+  CHECK(l.parse("x\t12E4\ny\t\nz\t99\n") == 2 && l.count() == 1 && !strcmp(l.at(0).desc, "z"));
+  CHECK(l.parse("\t#5\n") == 0 && l.count() == 1 && !l.at(0).desc[0] && !strcmp(l.at(0).digits, "#5"));
+  // 20 characters at most, tabs and quotes in a description are dropped, a CRLF file reads the same
+  CHECK(l.parse("123456789012345678901234567\t012345678901234567890123\n") == 0);
+  CHECK(strlen(l.at(0).desc) == 20 && strlen(l.at(0).digits) == 20);
+  CHECK(l.parse("a\"b\\c  d \t5\r\n") == 0 && !strcmp(l.at(0).desc, "abc d") && !strcmp(l.at(0).digits, "5"));
+  // the list is capped; add/remove keep the order; an empty one is not written out
+  std::string t;
+  for (int i = 0; i < macro::MAX + 3; i++) t += "m" + std::to_string(i) + "\t" + std::to_string(i) + "\n";
+  CHECK(l.parse(t.c_str()) == 3 && l.count() == macro::MAX);
+  l.removeAt(0);
+  CHECK(l.count() == macro::MAX - 1 && !strcmp(l.at(0).desc, "m1"));
+  CHECK(l.add() == macro::MAX - 1 && l.add() == -1 && l.at(macro::MAX - 1).empty());
+  l.serialize(buf, sizeof(buf));
+  CHECK(strstr(buf, "m15") && std::count(buf, buf + strlen(buf), '\n') == macro::MAX - 1);
+  List e;
+  CHECK(e.parse("") == 0 && e.count() == 0);
+  CHECK(macro::validDigit('*') && macro::validDigit('D') && !macro::validDigit('d') && !macro::validDigit('E') && !macro::validDigit(' '));
+
+  // the sender: one digit per step, in order; a second macro queues behind the first; cancel stops it
+  macro::Sender s;
+  CHECK(!s.busy() && s.next(1000) == 0);
+  CHECK(s.add("1*#", 1000) && s.busy());
+  CHECK(s.next(1000) == '1' && s.next(1000) == 0 && s.next(1000 + macro::Sender::STEP_MS - 1) == 0);
+  CHECK(s.add("AB", 1050));  // while sending
+  CHECK(s.next(1000 + macro::Sender::STEP_MS) == '*' && s.next(1000 + 2 * macro::Sender::STEP_MS) == '#');
+  CHECK(s.next(1000 + 3 * macro::Sender::STEP_MS) == 'A' && s.next(1000 + 4 * macro::Sender::STEP_MS) == 'B' && !s.busy());
+  CHECK(s.add("12345678901234567890", 5000) && s.add("12345678901234567890", 5000) && s.add("12345678901234567890", 5000));
+  CHECK(!s.add("12345678901234567890", 5000));  // the queue is full: refused, nothing lost
+  s.cancel();
+  CHECK(!s.busy() && s.next(99999) == 0 && s.add("7", 6000) && s.next(6000) == '7');
+  // the queue's clock may wrap
+  macro::Sender w;
+  CHECK(w.add("12", 0xFFFFFF00u) && w.next(0xFFFFFF00u) == '1' && w.next(0xFFFFFF10u) == 0 && w.next(0xFFFFFF00u + macro::Sender::STEP_MS) == '2');
+}
+
+static void testMacrosUi()
+{
+  using namespace ui;
+  CHECK(MAC_MAX == macro::MAX);
+  Model m;
+  m.screen = Screen::Settings;
+  m.tab = TAB_MACROS;
+  m.macCount = 3;
+  // landscape list: rows of 36 from y 58, then the Add row; a scroll shifts them
+  CHECK(Ui::hit(m, 200, 66) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 200, 58 + 36 * 2 + 5) == (Hit{ Act::MacOpen, 2 }));
+  CHECK(Ui::hit(m, 200, 58 + 36 * 3 + 5).act == Act::None);  // the Add row (row 3) lies below the 108 px window until scrolled
+  CHECK(Ui::macTabMaxScroll(m) > 0);
+  m.macTabScroll = (int16_t)Ui::macTabMaxScroll(m);
+  CHECK(Ui::hit(m, 200, 58 + 36 * 3 - m.macTabScroll + 5) == (Hit{ Act::MacOpen, 3 }));
+  m.macCount = MAC_MAX;  // full: no Add row
+  m.macTabScroll = (int16_t)Ui::macTabMaxScroll(m);
+  CHECK(Ui::hit(m, 200, 140).arg == MAC_MAX - 1);
+  m = Model();
+  m.screen = Screen::Settings;
+  m.tab = TAB_MACROS;
+  CHECK(Ui::macTabMaxScroll(m) == 0 && Ui::hit(m, 200, 70) == (Hit{ Act::MacOpen, 0 }));  // empty: just the Add row
+  m.portrait = true;  // portrait: rows of 56 from y 162
+  m.macCount = 2;
+  CHECK(Ui::hit(m, 80, 170) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 80, 162 + 56 + 10) == (Hit{ Act::MacOpen, 1 }) &&
+        Ui::hit(m, 80, 162 + 112 + 10) == (Hit{ Act::MacOpen, 2 }));
+  // the toggle sits on the Toggles tab in both orientations
+  m.tab = TAB_TOGGLES;
+  CHECK(Ui::hit(m, 60, 430).act == Act::MacKeep);
+  m.portrait = false;
+  CHECK(Ui::hit(m, 400, 140).act == Act::MacKeep);
+
+  // the editor
+  Model e;
+  e.screen = Screen::Settings;
+  e.tab = TAB_MACROS;
+  e.macCount = 1;
+  e.macEdit = 0;
+  CHECK(Ui::hit(e, 20, 20).act == Act::MacDone && Ui::hit(e, 120, 20).act == Act::MacDelete);
+  CHECK(Ui::hit(e, 40, 80) == (Hit{ Act::MacField, 0 }) && Ui::hit(e, 40, 134) == (Hit{ Act::MacField, 1 }));
+  CHECK(Ui::hit(e, 280, 20) == (Hit{ Act::MacKey, '1' }) && Ui::hit(e, 280 + 36 * 9, 20) == (Hit{ Act::MacKey, '0' }));
+  CHECK(Ui::hit(e, 280, 52) == (Hit{ Act::MacKey, 'q' }) && Ui::hit(e, 280 + 36 * 9, 84) == (Hit{ Act::MacKey, '\b' }));
+  CHECK(Ui::hit(e, 280, 116) == (Hit{ Act::MacKey, 14 }) && Ui::hit(e, 280 + 36 * 9, 116) == (Hit{ Act::MacKey, '#' }));
+  CHECK(Ui::hit(e, 400, 150) == (Hit{ Act::MacKey, ' ' }));
+  // in the digits field the letters beyond A-D and the punctuation do nothing; A-D, digits, * # and delete still work
+  e.macField = 1;
+  CHECK(Ui::hit(e, 280 + 36 * 4, 52).act == Act::None);                        // t
+  CHECK(Ui::hit(e, 280, 84) == (Hit{ Act::MacKey, 'a' }) && Ui::hit(e, 280 + 36 * 2, 84) == (Hit{ Act::MacKey, 'd' }));
+  CHECK(Ui::hit(e, 280 + 36 * 3, 84).act == Act::None && Ui::hit(e, 400, 150).act == Act::None);
+  CHECK(Ui::hit(e, 280 + 36 * 9, 84) == (Hit{ Act::MacKey, '\b' }) && Ui::hit(e, 280 + 36 * 8, 116) == (Hit{ Act::MacKey, '*' }));
+  // the chooser: rows from the top of the list; a tap outside closes it; nothing underneath can be pressed
+  Model c;
+  c.screen = Screen::Main;
+  c.macOpen = true;
+  c.macCount = 5;
+  const Rect ls = MacLayout::list();
+  CHECK(Ui::hit(c, ls.x + 50, ls.y + 3) == (Hit{ Act::MacPick, 0 }) && Ui::hit(c, ls.x + 50, ls.y + MacLayout::rowH() + 3) == (Hit{ Act::MacPick, 1 }));
+  c.macScroll = 40;
+  CHECK(Ui::hit(c, ls.x + 50, ls.y + 3).arg == 40 / MacLayout::rowH());
+  c.macCount = 1;
+  c.macScroll = 0;
+  CHECK(Ui::hit(c, ls.x + 50, ls.y + MacLayout::rowH() + 5).act == Act::None);
+  CHECK(Ui::hit(c, MacLayout::close().x + 4, MacLayout::close().y + 4).act == Act::MacClose && Ui::hit(c, 2, 2).act == Act::MacClose);
+  CHECK(Ui::hit(c, MainLayout::key(false, 0).x + 5, MainLayout::key(false, 0).y + 5).act != Act::Key);
+  CHECK(MacLayout::maxScroll(2) == 0 && MacLayout::maxScroll(MAC_MAX) == MAC_MAX * MacLayout::rowH() - ls.h);
+}
+
 // The node listing reply (a real one, trimmed of nothing) read in chunks of any size gives the same links and callsigns.
 static void testStatsScan()
 {
@@ -883,6 +999,8 @@ int main()
   testSaverUi();
   testSchedule();
   testScheduleUi();
+  testMacros();
+  testMacrosUi();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }
