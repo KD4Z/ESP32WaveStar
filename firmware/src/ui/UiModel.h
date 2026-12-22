@@ -33,6 +33,8 @@ enum class Act : uint8_t {
   MacKey,    // editor keyboard: a character, '\b' backspace or '\x0e' shift
   MacKeep,   // Toggles: keep the chooser open after sending
   Saver,     // the screen saver choice (arg = minutes: 0, 5, 15 or 30)
+  MicMode,   // Mic tab: top, bottom, sum or difference (arg 0..3)
+  MicTrim,   // Mic tab: the bottom microphone trim slider, 0..100 (50 = 0 dB)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
 
@@ -42,9 +44,9 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 7;
+constexpr int TAB_COUNT = 8;
 // Settings tabs, in the order of the rail
-constexpr uint8_t TAB_LEVELS = 0, TAB_AUDIO = 1, TAB_MACROS = 2, TAB_TOGGLES = 3, TAB_SCHEDULE = 4, TAB_NETWORK = 5, TAB_ABOUT = 6;
+constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_ABOUT = 7;  // TAB_AUDIO is the TX equaliser
 constexpr int SCHED_MAX = 6;  // = sched::MAX (checked in the app)
 // stay lengths the editor steps through, in minutes; 0 = unlimited
 constexpr uint16_t SCHED_DURS[] = { 0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440 };
@@ -87,6 +89,7 @@ struct Model {
   bool clip = false;          // transmit audio hit full scale recently
   uint8_t level = 0;          // audio level of whichever side is active, 0..100
   uint8_t volume = 60, micGain = 50, brightness = 80;
+  uint8_t micMode = 2, micTrim = 50;  // Mic tab: 0 top, 1 bottom, 2 sum, 3 difference; bottom trim 0..100 (50 = 0 dB)
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
   uint8_t tab = 0;            // Settings: one of the TAB_ constants

@@ -35,7 +35,7 @@ a mutex-guarded `SessionSnapshot` (iax -> UI). The UI never touches the protocol
 ## Audio path
 
 ```
-mic -> ES7210 -> I2S RX 48 kHz stereo -> pick MIC1/MIC2/both -> DC block -> FIR decimate 6:1 -> ulaw -> FrameRing -> IAX voice frames
+mic -> ES7210 -> I2S RX 48 kHz stereo -> mic mix (top / bottom / sum / difference, `dsp/MicMix.h`) -> DC block -> FIR decimate 6:1 -> ulaw -> FrameRing -> IAX voice frames
 IAX voice -> JitterBuffer (20 ms slots) -> ulaw decode -> [silent while keyed] -> volume -> + key beeps
           -> FIR interpolate 1:6 -> I2S TX 48 kHz stereo (mono duplicated) -> ES8311 -> amplifier (EXIO7) -> speaker
 ```

@@ -85,6 +85,7 @@ int main(int argc, char **argv)
         m.macCount = 5;
       }
       m.macKeep = true;
+      if (tab == TAB_MIC) { m.micMode = 3; m.micTrim = 58; }
       if (tab == TAB_SCHEDULE) {
         m.sched[0] = { true, false, 7, 30, "29332", 60 };
         m.sched[1] = { true, true, 3, 0, "", 0 };

@@ -70,6 +70,7 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 | Keypad 1-9 0 * # and the DTMF letters A-D (amber, active once connected) | Done (DTMF checked against the mock hub) |
 | Orientation: the motion sensor (QMI8658) turns the UI between landscape, flipped landscape and both portraits; touch follows; `orient` setting forces one | Done (checked on the board in all four positions) |
 | While linked, the keypad sends DTMF (for app_rpt functions) and shows what was sent | Done |
+| Mic tab (settings): choose Top only (MIC1), Bottom only (MIC2), Sum, or Difference (bottom mic inverted 180° then summed, a simple background-noise cancel), plus a ±6 dB trim on the bottom mic. Same choices on the web page (`micChannel`, `micTrim`). The settings tab formerly called Audio is now TX Equalizer | Done (host-tested: mix arithmetic, noise cancellation, trim, touch targets). **Untested on hardware**: whether the difference mode actually helps with the real mic spacing and case is not known; the bass loss it causes is expected |
 | Volume slider on the main screen; settings screen for mic gain, brightness, talk mode, beeps | Done |
 | Touch feedback: pressed state on every control, optional key beeps, connect and disconnect chimes | Done |
 | Touch edge correction: the last ~25 px right and ~30 px bottom of the panel report a fixed count; `hw/TouchMap.h` maps them to just inside the controls. Touch test (31 crosses) for re-measuring | Done (checked on the board: Hold/Latch and Key beeps toggles respond) |

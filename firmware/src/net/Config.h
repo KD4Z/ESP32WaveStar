@@ -23,7 +23,8 @@ struct Config {
   char dirDomain[40] = "nodes.allstarlink.org";
   bool registerAsl = false;      // tell the ASL registry our address, so other nodes can find us
   // audio and controls
-  uint8_t volume = 60, micGain = 50, micChannel = 2;  // micChannel: 0 = MIC1, 1 = MIC2, 2 = both
+  uint8_t volume = 60, micGain = 50, micChannel = 2;  // micChannel: 0 = top mic, 1 = bottom mic, 2 = sum, 3 = difference (bottom inverted)
+  uint8_t micTrim = 50;          // gain on the bottom mic: 0..100, 50 = 0 dB, +/-6 dB
   bool pttLatch = false, keyBeeps = true;
   uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser, 200 / 500 / 1k / 2k / 3.2k Hz: 0..100, 50 = flat
   bool autoReconnect = false;    // redial the last node when the link drops, with growing hold-offs

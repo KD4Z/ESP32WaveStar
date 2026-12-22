@@ -44,7 +44,8 @@ void fields(Config &c, Field *f, int &n)
   B("registerAsl", &c.registerAsl);
   U8("volume", &c.volume, 0, 100);
   U8("micGain", &c.micGain, 0, 100);
-  U8("micChannel", &c.micChannel, 0, 2);
+  U8("micChannel", &c.micChannel, 0, 3);
+  U8("micTrim", &c.micTrim, 0, 100);
   B("pttLatch", &c.pttLatch);
   B("keyBeeps", &c.keyBeeps);
   B("pttLock", &c.pttLock);

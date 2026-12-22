@@ -100,6 +100,9 @@ void App::applyAudioConfig()
   audio_.setVolume(cfg_.volume);
   audio_.setMicGain(cfg_.micGain);
   audio_.setMicChannel(cfg_.micChannel);
+  audio_.setMicTrim(cfg_.micTrim);
+  m_.micMode = cfg_.micChannel;
+  m_.micTrim = cfg_.micTrim;
   audio_.jitter.configure(cfg_.jitterMin, cfg_.jitterMax);
   m_.volume = cfg_.volume;
   m_.micGain = cfg_.micGain;
@@ -773,7 +776,7 @@ void App::handleTouch(uint32_t now)
       }
       // a long sideways swipe on the main screen opens the settings, and back
       int dx = tcx_ - tx0_, dy = tcy_ - ty0_;
-      bool sliderOrPtt = (down_.act >= Act::Eq1 && down_.act <= Act::Eq5) || down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness;
+      bool sliderOrPtt = (down_.act >= Act::Eq1 && down_.act <= Act::Eq5) || down_.act == Act::Volume || down_.act == Act::Ptt || down_.act == Act::MicGain || down_.act == Act::Brightness || down_.act == Act::MicTrim;
       if (!m_.locked && !sliderOrPtt && !wasFav && abs(dx) > (m_.portrait ? 100 : 140) && abs(dy) < 60) {
         if (m_.screen == Screen::Main && dx < 0) {
           m_.screen = Screen::Settings;
@@ -870,6 +873,18 @@ void App::onAction(const Hit &h, bool fromDrag)
       audio_.setMicGain(h.arg);
       cfgDirty_ = true;
       break;
+    case Act::MicMode:
+      cfg_.micChannel = m_.micMode = (uint8_t)constrain(h.arg, 0, 3);
+      audio_.setMicChannel(cfg_.micChannel);
+      cfgDirty_ = true;
+      break;
+    case Act::MicTrim: {
+      int v = abs(h.arg - 50) <= 2 ? 50 : h.arg;  // a little magnetism at 0 dB
+      cfg_.micTrim = m_.micTrim = (uint8_t)constrain(v, 0, 100);
+      audio_.setMicTrim(cfg_.micTrim);
+      cfgDirty_ = true;
+      break;
+    }
     case Act::Brightness:
       m_.brightness = (uint8_t)max(5, h.arg);
       cfg_.brightness = m_.brightness;

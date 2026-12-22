@@ -209,7 +209,8 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Audio", "Macros", "Toggles", "Scheduler", "Network", "About" };
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "About" };
+const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "About" };  // portrait tabs are 50 px wide
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
@@ -296,6 +297,12 @@ Rect kbRect(int i)
 bool kbForDigits(char ch) { return (ch >= '0' && ch <= '9') || ch == '*' || ch == '#' || (ch >= 'a' && ch <= 'd') || ch == KB_BS; }
 // Toggles: one more row
 Rect sMacKeep(bool p) { return p ? Rect{ 8, 418, 156, 34 } : Rect{ 382, 128, 250, 34 }; }
+// Mic: landscape, a four-way selector over the trim slider; portrait, four stacked buttons, then the trim slider
+Rect micOpt(bool p, int i) { return p ? Rect{ 14, 164 + i * 38, 144, 34 } : Rect{ 226 + i * 100, 58, 100, 28 }; }
+Rect micTrimRow(bool p) { return p ? Rect{ 8, 322, 156, 56 } : Rect{ 120, 92, 504, 34 }; }
+const char *const kMicOpt[4] = { "Top", "Bottom", "Sum", "Difference" };
+const char *const kMicDesc[4] = { "Top microphone only", "Bottom microphone only", "Top + bottom, averaged", "Bottom inverted 180\xC2\xB0, then summed: cancels noise" };
+float micTrimDb(int v) { return (v - 50) * 6.0f / 50.0f; }
 // Audio: five vertical sliders and a Flat button
 int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
 int eqTop(bool p) { return p ? 206 : 76; }
@@ -1080,7 +1087,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
     Rect t = sTab(P, i, P ? 0 : m.tabScroll);
     bool sel = m.tab == i;
     c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
-    if (P) c.text(t.x + t.w / 2, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
+    if (P) c.text(t.x + t.w / 2, t.y + 3, kTabNamesP[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
     else c.text(t.x + 12, t.y + 3, kTabNames[i], FONT_SMALL, sel ? TEXT : DIM);
   }
   if (!P) {
@@ -1106,6 +1113,42 @@ void Ui::renderSettings(Canvas &c, const Model &m)
         char v[8];
         snprintf(v, sizeof(v), "%d", vals[i]);
         c.text(r.x + r.w - (P ? 12 : 6), r.y + 8, v, FONT_BODYB, DIM, Align::Right);
+      }
+      break;
+    }
+    case TAB_MIC: {  // Mic: which microphone(s) go to the transmitter
+      const int mode = m.micMode < 4 ? m.micMode : 2;
+      if (P) {
+        for (int i = 0; i < 4; i++) {
+          Rect o = micOpt(true, i);
+          bool on = mode == i, pr = isPressed(m, Act::MicMode) && m.pressed.arg == i;
+          c.fillRoundRect(o.x, o.y, o.w, o.h, 12, on ? TEAL_D : (pr ? EDGE : CARD2));
+          c.text(o.x + o.w / 2, o.y + 8, kMicOpt[i], FONT_BODY, on ? TEXT : DIM, Align::Center);
+        }
+      } else {
+        c.text(124, 64, "Mic mode", FONT_BODY, TEXT);
+        c.fillRoundRect(226, 58, 400, 28, 14, EDGE);
+        for (int i = 0; i < 4; i++) {
+          Rect o = micOpt(false, i);
+          bool pr = isPressed(m, Act::MicMode) && m.pressed.arg == i;
+          if (mode == i) c.fillRoundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 12, TEAL_D);
+          else if (pr) c.fillRoundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 12, CARD2);
+          c.text(o.x + o.w / 2, o.y + 6, kMicOpt[i], FONT_SMALL, mode == i ? TEXT : DIM, Align::Center);
+        }
+      }
+      Rect r = micTrimRow(P);
+      c.text(r.x + (P ? 12 : 4), r.y + (P ? 8 : 7), P ? "Trim" : "Bottom trim", FONT_BODY, TEXT);
+      slider(c, sTrackX(P), sTrackY(P, r), sTrackW(P), m.micTrim, TEAL, isPressed(m, Act::MicTrim));
+      char v[16];
+      snprintf(v, sizeof(v), "%+.1f dB", micTrimDb(m.micTrim));
+      c.text(r.x + r.w - (P ? 12 : 6), r.y + 8, v, FONT_BODYB, DIM, Align::Right);
+      if (P) {
+        static const char *const l1[4] = { "Top microphone", "Bottom microphone", "Top + bottom,", "Bottom inverted" };
+        static const char *const l2[4] = { "only", "only", "averaged", "180\xC2\xB0, then summed" };
+        c.text(cd.x + 12, cd.y + 236, l1[mode], FONT_SMALL, FAINT);
+        c.text(cd.x + 12, cd.y + 252, l2[mode], FONT_SMALL, FAINT);
+      } else {
+        c.text(124, 132, kMicDesc[mode], FONT_SMALL, FAINT);
       }
       break;
     }
@@ -1173,7 +1216,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       }
       break;
     }
-    case TAB_AUDIO: {  // Audio: transmit equaliser
+    case TAB_AUDIO: {  // TX Equalizer
       if (P) c.text(cd.x + cd.w / 2, cd.y + 8, "TX equalizer", FONT_SMALL, DIM, Align::Center);
       else {
         c.text(548, 62, "TX equalizer", FONT_SMALL, TEXT);
@@ -1325,6 +1368,12 @@ Hit Ui::hit(const Model &m, int x, int y)
           return { acts[i], i == 1 ? micFromBar(v) : v };
         }
       }
+    } else if (m.tab == TAB_MIC) {
+      for (int i = 0; i < 4; i++)
+        if (micOpt(P, i).contains(x, y)) return { Act::MicMode, i };
+      Rect r = micTrimRow(P);
+      bool inTrack = P ? (y >= sTrackY(P, r) - 14 && y < sTrackY(P, r) + 14) : x >= sTrackX(P) - 14;
+      if (r.contains(x, y) && inTrack) return { Act::MicTrim, sliderValue(x, sTrackX(P), sTrackW(P)) };
     } else if (m.tab == TAB_MACROS) {
       if (macView(P).contains(x, y))
         for (int i = 0; i < macRows(m); i++)
@@ -1402,6 +1451,7 @@ Hit Ui::drag(const Model &m, const Hit &start, int x, int y)
   const bool P = m.portrait;
   if (m.screen == Screen::Settings) {
     if (start.act >= Act::Eq1 && start.act <= Act::Eq5) return { start.act, eqValue(P, y) };
+    if (start.act == Act::MicTrim) return { start.act, sliderValue(x, sTrackX(P), sTrackW(P)) };
     if (start.act == Act::Volume || start.act == Act::MicGain || start.act == Act::Brightness)
       return { start.act, start.act == Act::MicGain ? micFromBar(sliderValue(x, sTrackX(P), sTrackW(P)))
                                                     : sliderValue(x, sTrackX(P), sTrackW(P)) };

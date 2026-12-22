@@ -99,9 +99,9 @@ void AudioEngine::run()
         dcX = dcY = 0;
       }
       const int ch = micChannel_;
+      const float bottomGain = micTrimGain_;
       for (int i = 0; i < FRAME48; i++) {
-        int l = in48[2 * i], r = in48[2 * i + 1];
-        float x = ch == 0 ? l : (ch == 1 ? r : (l + r) * 0.5f);
+        float x = dsp::micMix(ch, in48[2 * i], in48[2 * i + 1], bottomGain);
         dcY = x - dcX + 0.995f * dcY;  // DC blocker
         dcX = x;
         mono48[i] = dsp::clip16(dcY);

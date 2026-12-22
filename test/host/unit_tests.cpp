@@ -3,6 +3,7 @@
 #include "../../firmware/src/dsp/Resampler.h"
 #include "../../firmware/src/dsp/Dtmf.h"
 #include "../../firmware/src/dsp/Eq.h"
+#include "../../firmware/src/dsp/MicMix.h"
 #include "../../firmware/src/dsp/JitterBuffer.h"
 #include "../../firmware/src/iax/Md5.h"
 #include "../../firmware/src/iax/Iax2Proto.h"
@@ -722,27 +723,27 @@ static void testScheduleUi()
   Model m;
   m.screen = Screen::Settings;
   m.tab = 0;
-  // landscape: the rail has seven tabs, the last reachable only by scrolling
+  // landscape: the rail has eight tabs, the last reachable only by scrolling
   CHECK(Ui::tabMaxScroll() > 0);
   CHECK(Ui::hit(m, 20, 52 + 5 * 23 + 5).act != Act::Tab);                       // below the window: nothing
   m.tabScroll = (int16_t)Ui::tabMaxScroll();
-  CHECK(Ui::hit(m, 20, 52 + 6 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, 6 }));  // scrolled into view
+  CHECK(Ui::hit(m, 20, 52 + 7 * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, TAB_ABOUT }));  // scrolled into view
   CHECK(Ui::hit(m, 20, 52 + 2 - m.tabScroll + 0 * 23).act != Act::Tab || true);
-  // portrait: all seven tabs show without scrolling, three to a row
+  // portrait: all eight tabs show without scrolling, three to a row
   m = Model();
   m.screen = Screen::Settings;
   m.portrait = true;
-  m.tab = 4;
-  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 84 + 24 + 5) == (Hit{ Act::Tab, 5 }));
-  CHECK(Ui::hit(m, 8 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, 6 }));
-  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_AUDIO }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_MACROS }));
+  m.tab = TAB_SCHEDULE;
+  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 84 + 24 + 5) == (Hit{ Act::Tab, TAB_SCHEDULE }));
+  CHECK(Ui::hit(m, 8 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_NETWORK }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_MIC }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_AUDIO }));
   // the list: a row opens, its switch toggles
   CHECK(Ui::hit(m, 40, 160 + 2 * 62 + 20) == (Hit{ Act::SchedOpen, 2 }));
   CHECK(Ui::hit(m, 150, 160 + 2 * 62 + 10) == (Hit{ Act::SchedToggle, 2 }));
   // landscape: two columns of three; cell 0 top left, cell 3 top right, the switch at each cell's right edge
   Model l;
   l.screen = Screen::Settings;
-  l.tab = 4;
+  l.tab = TAB_SCHEDULE;
   CHECK(Ui::hit(l, 160, 70) == (Hit{ Act::SchedOpen, 0 }));
   CHECK(Ui::hit(l, 330, 70) == (Hit{ Act::SchedToggle, 0 }));
   CHECK(Ui::hit(l, 160, 56 + 2 * 36 + 10) == (Hit{ Act::SchedOpen, 2 }));
@@ -1048,6 +1049,61 @@ static void testWifiCreds()
   CHECK(rot.done() && rot.current() == -1);
 }
 
+static void testMicMix()
+{
+  using namespace dsp;
+  const float one = micTrimGain(50);
+  CHECK(fabsf(one - 1.0f) < 1e-6f);
+  CHECK(fabsf(micTrimDb(0) + 6.0f) < 1e-5f && fabsf(micTrimDb(100) - 6.0f) < 1e-5f);
+  CHECK(fabsf(micTrimGain(100) - 1.9953f) < 1e-3f && fabsf(micTrimGain(0) - 0.5012f) < 1e-3f);
+  // each mode picks what it says
+  CHECK(micMix(MIC_TOP, 100, 40, one) == 100);
+  CHECK(micMix(MIC_BOTTOM, 100, 40, one) == 40);
+  CHECK(micMix(MIC_SUM, 100, 40, one) == 70);
+  CHECK(micMix(MIC_DIFF, 100, 40, one) == 30);
+  // sound that reaches both mics alike (distant noise) cancels in Difference and doubles-then-halves in Sum
+  float worstDiff = 0, worstSum = 1e9f;
+  for (int i = 0; i < 480; i++) {
+    float n = 8000.0f * sinf(i * 0.37f);
+    worstDiff = fmaxf(worstDiff, fabsf(micMix(MIC_DIFF, n, n, one)));
+    worstSum = fminf(worstSum, fabsf(micMix(MIC_SUM, n, n, one)) - fabsf(n));
+  }
+  CHECK(worstDiff == 0 && fabsf(worstSum) < 1e-3f);
+  // a voice on the top mic only passes through Difference at half level, and the bottom's polarity is inverted
+  CHECK(micMix(MIC_DIFF, 1000, 0, one) == 500 && micMix(MIC_DIFF, 0, 1000, one) == -500);
+  // trim: a bottom mic 3 dB hot is balanced with -3 dB, so the noise cancels again
+  float hot = 10000.0f * powf(10.0f, 3.0f / 20.0f);
+  float resid = fabsf(micMix(MIC_DIFF, 10000, hot, micTrimGain(25)));
+  CHECK(resid < 0.01f * 10000);
+  // never exceeds the larger input, so it cannot overload
+  CHECK(fabsf(micMix(MIC_SUM, 32767, 32767, one)) <= 32767 && fabsf(micMix(MIC_DIFF, 32767, -32768, one)) <= 32768);
+  CHECK(micMix(7, 100, 40, one) == 70);  // unknown mode: sum, like the old default
+}
+
+static void testMicUi()
+{
+  using namespace ui;
+  for (int pt = 0; pt < 2; pt++) {
+    Model m;
+    m.portrait = pt;
+    m.screen = Screen::Settings;
+    m.tab = TAB_MIC;
+    for (int i = 0; i < 4; i++) {
+      int x = pt ? 40 : 226 + i * 100 + 20, y = pt ? 164 + i * 38 + 10 : 70;
+      CHECK(Ui::hit(m, x, y) == (Hit{ Act::MicMode, i }));
+    }
+    int ty = pt ? 364 : 109, x0 = pt ? 20 : 228, w = pt ? 132 : 330;
+    Hit lo = Ui::hit(m, x0 - 5, ty), mid = Ui::hit(m, x0 + w / 2, ty), hi = Ui::hit(m, x0 + w + 8, ty);
+    CHECK(lo.act == Act::MicTrim && lo.arg == 0);
+    CHECK(mid.act == Act::MicTrim && mid.arg >= 49 && mid.arg <= 51);
+    CHECK(hi.act == Act::MicTrim && hi.arg == 100);
+    Hit d = Ui::drag(m, mid, x0 + w * 3 / 4, ty + 40);  // a drag follows x, whatever y does
+    CHECK(d.act == Act::MicTrim && d.arg >= 74 && d.arg <= 76);
+    CHECK(Ui::hit(m, x0, pt ? 500 : 150).act == Act::None);
+  }
+  CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_ABOUT == TAB_COUNT - 1);
+}
+
 int main()
 {
   testUlaw();
@@ -1063,6 +1119,8 @@ int main()
   testOrientation();
   testLayout();
   testEq();
+  testMicMix();
+  testMicUi();
   testTouchMap();
   testFavorites();
   testFavoritesUi();

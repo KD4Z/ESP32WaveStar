@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include "../dsp/Dtmf.h"
 #include "../dsp/Eq.h"
+#include "../dsp/MicMix.h"
 #include "../dsp/FrameRing.h"
 #include "../dsp/JitterBuffer.h"
 #include "../dsp/Resampler.h"
@@ -28,7 +29,8 @@ class AudioEngine {
   void setVolume(int pct) { volume_ = constrain(pct, 0, 100); }
   void setMicGain(int pct);        // 0..100 -> ES7210 PGA step
   void setTxEq(const uint8_t lv[5]) { eq_.setLevels(lv); }  // five bands, 0..100, 50 = flat
-  void setMicChannel(int ch) { micChannel_ = ch; }  // 0 = MIC1, 1 = MIC2, 2 = both
+  void setMicChannel(int ch) { micChannel_ = ch; }  // dsp::MicMode: 0 = top, 1 = bottom, 2 = sum, 3 = difference (bottom inverted)
+  void setMicTrim(int setting) { micTrimGain_ = dsp::micTrimGain(setting); }  // gain on the bottom mic, 0..100 (50 = 0 dB, +/-6 dB)
   void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked or the screen is awake
   void setLoopback(bool on) { loopback_ = on; }            // bring-up: mic straight to the speaker (can howl)
   bool loopback() const { return loopback_; }
@@ -60,6 +62,7 @@ class AudioEngine {
   hw::Expander *exp_ = nullptr;
   volatile float micDigital_ = 1.0f;
   volatile bool tx_ = false, micMuted_ = false, speakerWanted_ = false, loopback_ = false, txEdge_ = false;
+  volatile float micTrimGain_ = 1.0f;
   volatile int volume_ = 60, micChannel_ = 2, rxLevel_ = 0, txLevel_ = 0, txPeak_ = 0;
   volatile bool txClip_ = false;
   volatile uint32_t txDropped_ = 0, lateLoops_ = 0;
