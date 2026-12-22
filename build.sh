@@ -6,7 +6,9 @@
 #                                  ("Build x.y.z") and tags it vx.y.z, then compiles, so the version string is exactly that tag (no -dirty).
 #                                  Nothing is pushed: `git push --follow-tags` when you are happy. If the compile fails the tag is removed again.
 #   ./build.sh /dev/ttyACM0        compile and upload over USB (the build number is not bumped)
-#   both plain and --release also write build/release/espwavestar-<board>-<version>.bin and its .sha256: attach both to a release
+#   both plain and --release also write build/release/espwavestar-<board>-<version>.bin and its .sha256: attach both to a release,
+#   and espwavestar-full-<board>-<version>.bin (bootloader + partitions + app, flashed at 0x0 for the FIRST install; see README).
+#   The full image is deliberately named so the self-updater (prefix espwavestar-<board>-) never picks it. Attach it too.
 #
 # version.json holds major.minor.build; edit major and minor by hand, the build number counts up on every plain build.
 #
@@ -64,6 +66,10 @@ mkdir -p "$REL"; rm -f "$REL"/espwavestar-*
 cp "$BUILD/$SKETCH.ino.bin" "$REL/$IMG"
 (cd "$REL" && sha256sum "$IMG" > "$IMG.sha256")
 echo "Release: $REL/$IMG  and  $IMG.sha256  (attach both to the release, tag v$BUILDNUM)"
+FULL="espwavestar-full-$BOARD-$BUILDNUM.bin"
+cp "$BUILD/$SKETCH.ino.merged.bin" "$REL/$FULL"
+(cd "$REL" && sha256sum "$FULL" > "$FULL.sha256")
+echo "First-install image: $REL/$FULL  (+ .sha256; flash at 0x0, attach to the release too)"
 [[ $RELEASE == 0 ]] || echo "Tagged v$BUILDNUM. Publish it with: git push --follow-tags"
 
 if [[ "$TARGET" == /dev/* ]]; then

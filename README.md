@@ -21,6 +21,47 @@ hardware; `docs/TODO.md` lists what is planned next.
 ```
 **Flashing replaces whatever is on the board** (for example Phosphor); there is no backup step.
 
+## First-time flashing (no build tools needed)
+
+Download `espwavestar-full-ws349-<version>.bin` from the latest release. This is the complete image (bootloader, partition table and
+app) and is written at address **0x0**. Do not use the plain `espwavestar-ws349-<version>.bin` for this: that is the app-only image the
+board's updater installs, and it will not boot on a board that has not already run ESPWaveStar.
+
+**Flashing replaces whatever is on the board** (for example the original programming included from Waveshare); there is no backup step.
+
+Connect the board's USB-C port to the computer. If the board is not found in the steps below, put it in download mode: hold the
+**BOOT** button, tap **PWR** or unplug and replug USB, then release BOOT.
+
+### Windows or Linux: in the browser (easiest, nothing to install)
+
+1. Open <https://espressif.github.io/esptool-js/> in **Chrome or Edge** (Firefox and Safari lack Web Serial).
+2. Set the baudrate to 460800 and click **Connect**; pick the board's serial port (Windows: "USB Serial Device (COMx)"; Linux: `ttyACM0`).
+3. Under Flash Address enter `0x0`, choose the `-full-` file, and click **Program**. Wait for 100%, then press reset or replug USB.
+
+Linux only: if the port is refused, add yourself to the serial group once (`sudo usermod -aG dialout $USER`, Ubuntu/Debian; `uucp` on
+Arch) and log in again.
+
+### Windows: Espressif Flash Download Tool (a small GUI)
+
+Get it from <https://www.espressif.com/en/support/download/other-tools>, unzip and run it. Choose chip **ESP32-S3**, work mode
+**Develop**, load type **USB** (or UART), add the `-full-` file with address `0x0` and tick it, set SPI speed 80 MHz, mode DIO, then pick the
+COM port, baud 460800 and press **START**.
+
+### Windows or Linux: command line
+
+```bash
+pip install esptool
+esptool.py --chip esp32s3 --baud 460800 write_flash 0x0 espwavestar-full-ws349-<version>.bin
+# Windows: add  --port COM5  (Linux: --port /dev/ttyACM0) if it does not find the board by itself
+```
+
+### After the first flash: it updates itself!
+
+Once ESPWaveStar is on the board you never need a cable or these tools again. Join it to your Wi-Fi (see below), then use **Settings >
+Update** on the device (or **Software update** on its web page) to check the release list, install the newest version, or roll back to an
+earlier one. The plain `espwavestar-ws349-<version>.bin` files on the release page are what it downloads; its SHA-256 is checked before
+the new image becomes the boot image. Flash with the tools above only for the very first install, or to recover a board that will not boot.
+
 First boot opens a Wi-Fi network named `espwavestar-xxxx` (the screen shows the steps): join it, open `http://192.168.4.1`, pick your
 network from the list and enter its password (up to four networks are kept and tried in order; edit them on the web page). The board restarts and joins it. Then fill in callsign, node number and a web password. Then browse to `http://espwavestar-xxxx.local/` for everything else
 (IAX user and secret, a fixed hub, audio, registration).
