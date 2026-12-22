@@ -11,6 +11,7 @@
 #include "../../firmware/src/net/Favorites.h"
 #include "../../firmware/src/net/Schedule.h"
 #include "../../firmware/src/net/Macros.h"
+#include "../../firmware/src/net/WifiCreds.h"
 #include "../../firmware/src/net/StatsScan.h"
 #include "../../firmware/src/dsp/FrameRing.h"
 #include "../../firmware/src/ui/Orient.h"
@@ -978,6 +979,75 @@ static void testStatsScan()
   CHECK(r3.nLinks == 3 && r3.links[0] == 1234 && r3.links[1] == 55 && r3.links[2] == 7);
 }
 
+static void testWifiCreds()
+{
+  using namespace wifi;
+  Store s;
+  CHECK(validSsid("a") && validSsid("123456789012345678901234567890ab") && !validSsid("") && !validSsid("123456789012345678901234567890abc"));
+  CHECK(!validSsid("a\tb") && !validSsid("a\nb"));
+  CHECK(validPass("") && validPass("12345678") && !validPass("1234567") && !validPass("a\tbcdefgh"));
+  CHECK(!validPass("0123456789012345678901234567890123456789012345678901234567890123"));  // 64
+  CHECK(!s.anyEnabled() && s.count() == 0);
+  // new SSIDs take the next empty slot; a known one is updated in place and enabled
+  CHECK(s.saveFromPortal("one", "password1") == 0 && s.saveFromPortal("two", "") == 1);
+  CHECK(s.saveFromPortal("one", "password9") == 0 && s.count() == 2 && !strcmp(s.at(0).pass, "password9"));
+  CHECK(s.saveFromPortal("bad", "short") == -1 && s.saveFromPortal("", "password1") == -1 && s.count() == 2);
+  { std::string e; s.parseApi("one\tpassword9\tkeep\t0\ntwo\t\tclear\t1\n", e); }
+  CHECK(!s.at(0).enabled);
+  CHECK(s.saveFromPortal("one", "password9") == 0 && s.at(0).enabled);
+  // full: a fifth network replaces slot 4
+  CHECK(s.saveFromPortal("three", "password3") == 2 && s.saveFromPortal("four", "password4") == 3 && s.full());
+  CHECK(s.saveFromPortal("five", "password5") == 3 && !strcmp(s.at(3).ssid, "five") && s.find("four") < 0 && s.count() == 4);
+  // move and remove (compacting upward)
+  CHECK(s.move(3, -1) && !strcmp(s.at(2).ssid, "five") && !strcmp(s.at(3).ssid, "three"));
+  CHECK(!s.move(0, -1) && !s.move(3, 1));
+  s.remove(1);
+  CHECK(s.count() == 3 && !strcmp(s.at(1).ssid, "five") && s.at(3).empty());
+  // set + compact (as when reading NVS with a gap)
+  Store g;
+  CHECK(g.set(2, "x", "", true) && !g.set(4, "y", "", true) && !g.set(0, "", "", true) && !g.set(0, "z", "short", true));
+  g.compact();
+  CHECK(g.count() == 1 && !strcmp(g.at(0).ssid, "x") && g.at(2).empty());
+  // the page's text: passwords never go out
+  Store a;
+  std::string err;
+  CHECK(a.parseApi("Home\thunter2hunter2\tkeep\t1\nOpen Cafe\t\tclear\t1\nOld\tpassword1\tkeep\t0\n", err) && a.count() == 3);
+  CHECK(a.serializeApi() == "Home\t1\t1\nOpen Cafe\t0\t1\nOld\t1\t0\n");
+  CHECK(a.serializeApi().find("hunter2") == std::string::npos);
+  // keep = the stored password of that SSID, wherever the row moved to; an unknown SSID with no password is refused
+  CHECK(a.parseApi("Old\t\tkeep\t1\nHome\t\tkeep\t1\n", err) && a.count() == 2 && !strcmp(a.at(0).pass, "password1") && !strcmp(a.at(1).pass, "hunter2hunter2"));
+  CHECK(!a.parseApi("New\t\tkeep\t1\n", err) && a.count() == 2 && !strcmp(a.at(0).ssid, "Old"));  // unchanged on error
+  CHECK(a.parseApi("Home\t\tclear\t1\n", err) && !a.at(0).pass[0] && a.serializeApi() == "Home\t0\t1\n");
+  // refusals: none enabled, duplicate, more than four, bad lengths; CRLF and a missing enabled field are fine
+  CHECK(!a.parseApi("Home\t\tclear\t0\n", err) && err.find("at least one") != std::string::npos);
+  CHECK(!a.parseApi("", err));
+  CHECK(!a.parseApi("A\t\tclear\t1\nA\t\tclear\t1\n", err) && err.find("twice") != std::string::npos);
+  CHECK(!a.parseApi("1\t\tclear\t1\n2\t\tclear\t1\n3\t\tclear\t1\n4\t\tclear\t1\n5\t\tclear\t1\n", err));
+  CHECK(!a.parseApi("A\tshort\tkeep\t1\n", err) && !a.parseApi("\tpassword1\tkeep\t1\n", err));
+  CHECK(a.parseApi("A\tpassword1\tkeep\r\nB\t\tclear\t1\r\n", err) && a.count() == 2 && a.at(0).enabled);
+  // rotation: enabled slots only, starting at a given slot, six rounds, then done
+  Store r;
+  r.saveFromPortal("a", ""); r.saveFromPortal("b", ""); r.saveFromPortal("c", ""); r.saveFromPortal("d", "");
+  Rotation rot;
+  rot.begin(r, 0);
+  int seq[64], n = 0;
+  for (; !rot.done() && n < 64; rot.advance()) seq[n++] = rot.current();
+  CHECK(n == 4 * ROUNDS && seq[0] == 0 && seq[3] == 3 && seq[4] == 0 && seq[n - 1] == 3 && rot.current() == -1);
+  rot.advance();
+  CHECK(rot.done() && rot.current() == -1);
+  rot.begin(r, 2);  // start at the slot that was connected
+  CHECK(rot.current() == 2); rot.advance(); CHECK(rot.current() == 3); rot.advance(); CHECK(rot.current() == 0);
+  CHECK(rot.round() == 0); rot.advance(); rot.advance(); CHECK(rot.round() == 1 && rot.current() == 2);
+  r.parseApi("a\t\tclear\t0\nb\t\tclear\t1\nc\t\tclear\t0\nd\t\tclear\t1\n", err);
+  rot.begin(r, 0);  // disabled slots are skipped
+  CHECK(rot.size() == 2 && rot.current() == 1); rot.advance(); CHECK(rot.current() == 3); rot.advance(); CHECK(rot.current() == 1 && rot.round() == 1);
+  rot.begin(r, 2);  // starting on a disabled slot: the next enabled one
+  CHECK(rot.current() == 3);
+  Store none;
+  rot.begin(none, 0);
+  CHECK(rot.done() && rot.current() == -1);
+}
+
 int main()
 {
   testUlaw();
@@ -1001,6 +1071,7 @@ int main()
   testScheduleUi();
   testMacros();
   testMacrosUi();
+  testWifiCreds();
   printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

@@ -8,9 +8,10 @@ controls. Each line says whether it is in the code now. **Done** = implemented a
 
 | Requirement | Status |
 |---|---|
-| Wi-Fi: first run opens a setup portal (`<hostname>` access point, page at 192.168.4.1), shown on screen with the steps | Done (tested on the board) |
-| Wi-Fi: re-open the portal from the Settings screen, or "Forget Wi-Fi" from the web page | Done (portal page served and checked on the board; Forget Wi-Fi not yet tried) |
-| First-run portal collects the Wi-Fi network and password only. Everything else (connection type, Web Transceiver or node credentials, web password) is set on the device web page, which is needed anyway | Done (tested on the board) |
+| Wi-Fi: first run opens a setup portal (`<hostname>` access point, page at 192.168.4.1) with a list of the networks nearby (tap to fill in), shown on screen with the steps. Own code, no WiFiManager | Implemented, untested on hardware (the earlier WiFiManager portal was tested) |
+| Wi-Fi: four stored networks, each can be disabled; tried in order, 10 s each, six passes, then stop (no access point); the same after a lost link; a network saved by the old portal becomes slot 1; edited on the web page (card "Wi-Fi networks") | Implemented, untested on hardware; the list logic is checked on the host |
+| Wi-Fi: re-open the portal from the Settings screen, or "Forget Wi-Fi" (clears all four networks) from the web page | Implemented, untested on hardware |
+| First-run portal collects the Wi-Fi network and password only. Everything else (connection type, Web Transceiver or node credentials, web password) is set on the device web page, which is needed anyway | Implemented, untested on hardware (the portal is rewritten; the web page part was tested) |
 | Web page `http://<hostname>.local/` for all settings (station, calls and authentication, audio, device) | Done, untested on hardware |
 | Secrets (node password, IAX secret, web password) are write-only: never sent back, blank means keep, a "clear" box wipes | Done |
 | Input validated, whole save rejected with a message if anything is wrong (node 1-8 digits, host characters, buffer limits, registration needs node and password) | Done |

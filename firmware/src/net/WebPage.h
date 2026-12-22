@@ -15,7 +15,7 @@ h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)
 label{display:block;font-size:13px;color:var(--dim);margin-bottom:3px}
 input,select{width:100%;background:var(--card2);color:var(--text);border:1px solid var(--edge);border-radius:9px;padding:9px 11px;font:inherit}
 input[type=checkbox]{width:auto;margin-right:8px;transform:scale(1.2)}.chk{display:flex;align-items:center;padding-top:22px}
-input:focus,select:focus{outline:2px solid var(--teal);border-color:transparent}
+input:disabled{opacity:.4;cursor:not-allowed}input:focus,select:focus{outline:2px solid var(--teal);border-color:transparent}
 button{border:0;border-radius:10px;padding:10px 18px;font:inherit;font-weight:600;color:#fff;background:#2a3647;cursor:pointer}
 button.go{background:#15803d}button.stop{background:#b91c1c}button.pri{background:#0e7c70}button:active{filter:brightness(1.2)}
 .hint{font-size:12px;color:var(--dim);margin-top:3px}.warn{background:#3d2a07;color:#fbbf24;border-radius:10px;padding:10px 14px;margin-bottom:14px;display:none}
@@ -53,11 +53,17 @@ td:nth-child(5) input{min-width:230px}
 <div style="overflow-x:auto"><table id="mact"></table></div>
 <div class="row" style="margin-top:12px"><button onclick="macAdd()">Add macro</button><button class="pri" onclick="macSave()">Save macros</button><span id="macmsg"></span></div></div>
 
+<div class="card"><h2>Wi-Fi networks</h2>
+<div class="hint" style="margin:-4px 0 12px">Up to four networks, tried from the top, 10 seconds each; a disabled one is kept but skipped. At least one must stay enabled. Passwords are never shown: leave the box empty to keep the stored one, or tick Open for a network without a password. Changes take effect at the next restart. <span id="wfnow"></span></div>
+<div style="overflow-x:auto"><table id="wft"></table></div>
+<div class="hint" style="margin-top:8px">Open Network: tick it for a network with no password (the password box is greyed out). Leave it unticked and the password box empty to keep the stored password; a new network needs a password or Open Network.</div>
+<div class="row" style="margin-top:12px"><button id="wfadd" onclick="wfAdd()">Add network</button><button class="pri" onclick="wfSave()">Save networks</button><span id="wfmsg"></span></div></div>
+
 <div class="card"><h2>Link map</h2><div id="mapnote" class="hint" style="margin:-4px 0 8px"></div><div style="position:relative"><svg id="map" viewBox="0 0 900 560" style="width:100%;height:auto;display:none"></svg><div id="maptip" style="position:absolute;display:none;pointer-events:none;background:#1c2632;border:1px solid #2dd4bf;border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>
 
 <div class="card"><h2>Diagnostics</h2><div class="row" style="margin-bottom:12px">
 <button onclick="cmd('loopback')">Mic &rarr; speaker test</button><button onclick="cmd('reboot')">Restart</button>
-<button onclick="if(confirm('Forget the Wi-Fi network and open the setup portal?'))cmd('forgetwifi')">Forget Wi-Fi</button></div>
+<button onclick="if(confirm('Forget all stored Wi-Fi networks, restart and open the setup portal?'))cmd('forgetwifi')">Forget Wi-Fi</button></div>
 <pre id="log"></pre></div></main>
 <script>
 const F={station:[['callsign','Callsign','text'],['node','Your node number','text','The AllStarLink node number this device calls from. Web Transceiver: only used to pick the IAX secret'],['nodePassword','Node password','secret','Only needed to register with allstarlink.org']],
@@ -126,6 +132,17 @@ function macMsg(t,ok){const m=$('macmsg');m.textContent=t;m.style.color=ok?'#22c
 async function macLoad(){const t=await(await fetch('/api/macros')).text();MAC=t.split('\n').filter(l=>l).map(l=>{const f=l.split('\t');return{desc:f[0]||'',digits:f[1]||''}});macRender()}
 async function macSave(){const b=MAC.filter(e=>e.digits.trim()).map(e=>[e.desc,e.digits].map(x=>String(x).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n')+'\n';
 const r=await fetch('/api/macros',{method:'POST',body:b});const t=await r.text();macMsg(r.ok?(t==='ok'?'Saved':'Saved. '+t):t,r.ok);if(r.ok)macLoad()}
+let WF=[];
+function wfRender(){$('wft').innerHTML='<tr><th style="width:84px"></th><th style="width:70px;text-align:center">Enabled</th><th>Network name</th><th style="width:200px">Password</th><th style="width:90px;text-align:center">Open Network</th><th style="width:70px"></th></tr>'+WF.map((e,i)=>`<tr><td><button class="ib" onclick="wfMove(${i},-1)">&uarr;</button><button class="ib" onclick="wfMove(${i},1)">&darr;</button></td><td style="text-align:center"><input type="checkbox" style="margin:0" ${e.en?'checked':''} onchange="WF[${i}].en=this.checked"></td><td><input maxlength="32" value="${esc(e.ssid)}" oninput="WF[${i}].ssid=this.value"></td><td><input id="wfp${i}" type="password" maxlength="63" autocomplete="new-password" ${e.open?'disabled':''} placeholder="${e.pset?'(unchanged)':''}" oninput="WF[${i}].pass=this.value"></td><td style="text-align:center"><input type="checkbox" style="margin:0" ${e.open?'checked':''} onchange="wfOpen(${i},this.checked)"></td><td><button class="ib" onclick="WF.splice(${i},1);wfRender()">Delete</button></td></tr>`).join('');$('wfadd').disabled=WF.length>=4}
+function wfOpen(i,on){WF[i].open=on;const p=$('wfp'+i);p.disabled=on;if(on){WF[i].pass='';p.value=''}}
+function wfMove(i,d){const j=i+d;if(j<0||j>=WF.length)return;[WF[i],WF[j]]=[WF[j],WF[i]];wfRender()}
+function wfAdd(){if(WF.length>=4)return;WF.push({ssid:'',pset:0,en:true,pass:'',open:false});wfRender()}
+function wfMsg(t,ok){const m=$('wfmsg');m.textContent=t;m.style.color=ok?'#22c55e':'#f08a8a'}
+async function wfLoad(){const t=await(await fetch('/api/wifi')).text();WF=t.split('\n').filter(l=>l).map(l=>{const f=l.split('\t');return{ssid:f[0]||'',pset:f[1]==='1',en:f[2]!=='0',pass:'',open:f[1]!=='1'}});wfRender();
+try{const s=await(await fetch('/api/status')).text();const m=s.match(/^ssid=(.*)$/m);$('wfnow').textContent=m&&m[1]?'Connected to: '+m[1]+'.':''}catch(x){}}
+async function wfSave(){if(!WF.some(e=>e.en&&e.ssid.trim())){wfMsg('Keep at least one network enabled',false);return}
+const b=WF.filter(e=>e.ssid.trim()).map(e=>[e.ssid,e.pass,e.open&&!e.pass?'clear':'keep',e.en?'1':'0'].map(x=>String(x).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n')+'\n';
+const r=await fetch('/api/wifi',{method:'POST',body:b});const t=await r.text();wfMsg(r.ok?(t==='ok'?'Saved':'Saved. '+t):t,r.ok);if(r.ok)wfLoad()}
 // Link map: this device -> the node we called (hub) -> every node the hub reports as linked. Entries are mode letter + node:
 // T transceive, R receive only (monitor), C connecting.
 // Callsign lookups for the map go through the device. The listing site answers a burst with HTTP 429, so ask one node at a time, back off when told to, and keep
@@ -196,5 +213,5 @@ for(const d of DOTS){const dx=d[0]-q.x,dy=d[1]-q.y,dd=dx*dx+dy*dy;if(dd<bd){bd=d
 if(!best){t.style.display='none';return}
 const b=sv.parentNode.getBoundingClientRect();t.textContent=best[2];t.style.display='block';t.style.left=Math.max(0,Math.min(ev.clientX-b.left+12,b.width-t.offsetWidth-4))+'px';t.style.top=(ev.clientY-b.top+14)+'px'});
 $('map').addEventListener('mouseleave',()=>{$('maptip').style.display='none'});
-build();$('c_authMode').onchange=sync;load();favLoad();macLoad();poll();setInterval(poll,1500);
+build();$('c_authMode').onchange=sync;load();favLoad();macLoad();wfLoad();poll();setInterval(poll,1500);
 </script></body></html>)HTML";

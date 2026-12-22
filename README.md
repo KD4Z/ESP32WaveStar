@@ -21,8 +21,8 @@ hardware; `docs/TODO.md` lists what is planned next.
 ```
 **Flashing replaces whatever is on the board** (for example Phosphor); there is no backup step.
 
-First boot opens a Wi-Fi network named `espwavestar-xxxx` (the screen shows the steps): join it, open `http://192.168.4.1`, choose your
-network, and fill in callsign, node number and a web password. Then browse to `http://espwavestar-xxxx.local/` for everything else
+First boot opens a Wi-Fi network named `espwavestar-xxxx` (the screen shows the steps): join it, open `http://192.168.4.1`, pick your
+network from the list and enter its password (up to four networks are kept and tried in order; edit them on the web page). The board restarts and joins it. Then fill in callsign, node number and a web password. Then browse to `http://espwavestar-xxxx.local/` for everything else
 (IAX user and secret, a fixed hub, audio, registration).
 
 ## Using it

@@ -1,5 +1,7 @@
 # Plan: replace WiFiManager with our own Wi-Fi setup and 4-slot credential store
 
+**Status (2026-12-22): implemented, compiles, credential logic tested on the host; everything under "On the board" below is still to do.**
+
 ## Context
 WiFiManager (tzapu, MIT) runs the setup portal and stores one network in the Wi-Fi stack's own NVS. We want to drop it and own the flow:
 same user-visible steps (AP, screen instructions, page at 192.168.4.1), plus a site survey with tap-to-fill, four stored credential pairs

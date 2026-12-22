@@ -4,6 +4,8 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <esp_task_wdt.h>
+#include <esp_wifi.h>
+#include "../net/WifiNvs.h"
 #include "../hw/TouchMap.h"
 #include "../hw/Battery.h"
 #include "../net/Registration.h"
@@ -80,7 +82,7 @@ void App::setup()
 
   snprintf(m_.status, sizeof(m_.status), "Connecting to Wi-Fi\u2026");
   render(millis());
-  startWifi(false);
+  startWifi();
   lastActivity_ = millis();
   // Watchdog: if the main loop stops running for 30 s (the longest honest stall is a Wi-Fi connect or an HTTPS fetch), reset
   // the board instead of leaving it hung until someone pulls the battery. Armed only now: start-up has long blocking steps.
@@ -109,62 +111,96 @@ void App::applyAudioConfig()
   schedSync();
 }
 
-void App::startWifi(bool forcePortal)
+void App::startWifi()
 {
   String host = cfg_.effectiveHostname();
   WiFi.mode(WIFI_STA);
+  snprintf(m_.apName, sizeof(m_.apName), "%s", host.c_str());
+
+  // The one network the old set-up library left in the Wi-Fi stack becomes slot 1, once. Read before persistent(false).
+  wifi::load(wifiStore_);
+  if (!wifi::migrationDone()) {
+    wifi_config_t conf = {};
+    if (wifiStore_.count() == 0 && esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0]) {
+      char ssid[sizeof(conf.sta.ssid) + 1] = "", pass[sizeof(conf.sta.password) + 1] = "";
+      memcpy(ssid, conf.sta.ssid, sizeof(conf.sta.ssid));
+      memcpy(pass, conf.sta.password, sizeof(conf.sta.password));
+      if (wifiStore_.saveFromPortal(ssid, pass) >= 0) wifi::save(wifiStore_);
+      Serial.printf("wifi: kept the saved network \"%s\" as slot 1\n", ssid);
+    }
+    wifi::setMigrationDone();
+  }
+
+  WiFi.persistent(false);  // the list is ours; the stack no longer keeps a copy
   WiFi.setHostname(host.c_str());
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);  // WifiLink owns the retries
   WiFi.setSleep(false);  // power-save modes add tens of ms of jitter to every packet
 
-  wm_.reset(new WiFiManager());
-  wm_->setDebugOutput(false);  // its log lines are chatty and every one goes through Serial
-  wm_->setTitle("ESPWaveStar setup");
-  wm_->setHostname(host.c_str());
-  wm_->setConnectTimeout(20);
-  wm_->setConfigPortalTimeout(wm_->getWiFiIsSaved() ? 180 : 0);  // never configured: wait for ever
-  wm_->setConfigPortalBlocking(false);
-  wm_->setSaveConfigCallback([this]() { portalSaved_ = true; });
-  if (forcePortal) wm_->resetSettings();
-
-  char ap[33];
-  snprintf(ap, sizeof(ap), "%s", host.c_str());
-  snprintf(m_.apName, sizeof(m_.apName), "%s", ap);
-  if (forcePortal) {
+  link_.begin(&wifiStore_);
+  if (!wifiStore_.anyEnabled()) {  // fresh board or after "forget": wait for ever in the set-up page
     openPortal();
     return;
   }
-  if (wm_->autoConnect(ap)) {
-    startServices();
-    snprintf(m_.status, sizeof(m_.status), "Ready to communicate!");  // show it on the splash for a moment, then the main screen
-    render(millis());
-    delay(1500);
-    m_.screen = Screen::Main;
-  } else {
-    portal_ = true;  // autoConnect left the portal running
-    m_.screen = Screen::WifiSetup;
+  link_.start(0, millis());
+}
+
+// Called every pass: the set-up page while it is open, otherwise the connection and the services that need it.
+void App::serviceWifi(uint32_t now)
+{
+  if (portal_) {
+    wifiPortal_.process();
+    return;
   }
+  link_.service(now);
+  if (link_.connected()) {
+    gaveUpShown_ = false;
+    if (booting_) bootOnline();
+    if (!servicesUp_) startServices();
+    web_.handle();
+    ArduinoOTA.handle();
+  } else if (link_.state() == WifiLink::State::Trying) {
+    if (booting_) link_.progressText(m_.status, sizeof(m_.status));
+  } else if (link_.state() == WifiLink::State::GaveUp && !gaveUpShown_) {
+    gaveUpShown_ = true;  // the main screen shows the red no-Wi-Fi state; say how to get out of it
+    if (booting_) {
+      booting_ = false;
+      m_.screen = Screen::Main;
+    }
+    toast("No Wi-Fi: restart, or Settings > Wi-Fi setup", 6000);
+  }
+}
+
+void App::bootOnline()
+{
+  booting_ = false;
+  startServices();
+  snprintf(m_.status, sizeof(m_.status), "Ready to communicate!");  // show it on the splash for a moment, then the main screen
+  render(millis());
+  delay(1500);
+  m_.screen = Screen::Main;
 }
 
 void App::openPortal()
 {
   web_.stop();
   servicesUp_ = false;
+  booting_ = false;
+  if (!link_.connected()) link_.stop();  // an attempt in progress would fight the scan; a working link stays up
   char ap[33];
   snprintf(ap, sizeof(ap), "%s", cfg_.effectiveHostname().c_str());
   snprintf(m_.apName, sizeof(m_.apName), "%s", ap);
-  portalNeedsSave_ = WiFi.status() == WL_CONNECTED;
-  portalSaved_ = false;
-  wm_->startConfigPortal(ap);
+  wifiPortal_.start(wifiStore_, ap);
   portal_ = true;
   m_.screen = Screen::WifiSetup;
 }
 
 void App::closePortal()
 {
-  if (wm_ && wm_->getConfigPortalActive()) wm_->stopConfigPortal();
+  wifiPortal_.stop();
+  WiFi.mode(WIFI_STA);
   portal_ = false;
   if (WiFi.status() == WL_CONNECTED) startServices();
+  else if (wifiStore_.anyEnabled()) link_.start(link_.slot(), millis());
   m_.screen = Screen::Main;
 }
 
@@ -196,18 +232,7 @@ void App::loop()
   handleButtons(now);
   handleTouch(now);
 
-  if (portal_) {
-    wm_->process();
-    // done once we are online, but when the portal was opened by hand while already online, wait for a save
-    if (WiFi.status() == WL_CONNECTED && (!portalNeedsSave_ || portalSaved_ || !wm_->getConfigPortalActive())) closePortal();
-  } else if (WiFi.status() == WL_CONNECTED) {
-    if (!servicesUp_) startServices();
-    web_.handle();
-    ArduinoOTA.handle();
-  } else if (now - lastWifiRetry_ > 15000) {
-    lastWifiRetry_ = now;
-    WiFi.begin();  // retries the saved network
-  }
+  serviceWifi(now);
 
   if (now - lastSensors_ > 3000) {
     lastSensors_ = now;
@@ -443,7 +468,7 @@ void App::syncModel(uint32_t now)
   }
   m_.link = snap_.link;
   snprintf(m_.node, sizeof(m_.node), "%s", snap_.node);
-  snprintf(m_.status, sizeof(m_.status), "%s", snap_.status);
+  if (!booting_) snprintf(m_.status, sizeof(m_.status), "%s", snap_.status);  // the splash shows the Wi-Fi progress
   if (arActive_ && !arTrying_ && (snap_.link == Link::Idle || snap_.link == Link::Failed))
     snprintf(m_.status, sizeof(m_.status), "Reconnecting to %s: try %u, in %us", arNode_, (unsigned)arAttempts_ + 1,
              (unsigned)((int32_t)(arNextMs_ - now) > 0 ? (arNextMs_ - now + 999) / 1000 : 0));
@@ -1315,6 +1340,24 @@ void App::serviceNodeInfo(uint32_t now)
   }
 }
 
+String App::wifiText()
+{
+  return String(wifiStore_.serializeApi().c_str());
+}
+
+bool App::applyWifi(const String &body, String &err)
+{
+  std::string e;
+  if (!wifiStore_.parseApi(body.c_str(), e)) {
+    err = e.c_str();
+    return false;
+  }
+  wifi::save(wifiStore_);
+  if (!portal_ && link_.state() == WifiLink::State::Trying) link_.start(0, millis());  // the list changed under the attempt
+  err = "The network in use changes at the next restart.";
+  return true;
+}
+
 String App::favoritesText()
 {
   static char buf[fav::MAX * (fav::NODE_LEN + fav::LABEL_LEN + fav::SERVER_LEN + fav::DESC_LEN + fav::LOC_LEN + 8) + 1];
@@ -1552,8 +1595,9 @@ bool App::command(const String &name, const String &arg, String &reply)
     delay(200);
     ESP.restart();
   } else if (name == "forgetwifi") {
-    WiFiManager w;
-    w.resetSettings();
+    wifiStore_.clear();
+    wifi::save(wifiStore_);
+    wifi::setMigrationDone();  // do not take the stack's old copy back
     delay(200);
     ESP.restart();
   } else {
@@ -1593,6 +1637,7 @@ String App::statusText()
   kv("audioLate", String(audio_.lateLoops()));
   kv("rssi", String(rssiDbm_));
   kv("ip", WiFi.localIP().toString());
+  kv("ssid", WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String());
   kv("reg", registration::status());
   kv("touchDowns", String(touchDowns_));
   kv("lastTouch", String(lastTouchXY_ >> 16) + "," + String(lastTouchXY_ & 0xFFFF) + " act=" + String((int)lastHit_.act) + " arg=" + String(lastHit_.arg));

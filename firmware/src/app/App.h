@@ -1,7 +1,6 @@
 #pragma once
 // The application: wires the hardware, the audio engine, the IAX2 session, Wi-Fi and the web page to the touch UI.
 #include <Arduino.h>
-#include <WiFiManager.h>
 #include <memory>
 #include "../hw/AudioIo.h"
 #include "../hw/Buttons.h"
@@ -18,9 +17,12 @@
 #include "../net/Schedule.h"
 #include "../net/NodeInfo.h"
 #include "../net/WebUi.h"
+#include "../net/WifiCreds.h"
+#include "../net/WifiPortal.h"
 #include "../ui/Ui.h"
 #include "AudioEngine.h"
 #include "IaxSession.h"
+#include "WifiLink.h"
 
 namespace app {
 
@@ -38,6 +40,8 @@ class App : public web::Api {
   bool applyFavorites(const String &body, String &err) override;
   String macrosText() override;
   bool applyMacros(const String &body, String &err) override;
+  String wifiText() override;
+  bool applyWifi(const String &body, String &err) override;
   bool command(const String &name, const String &arg, String &reply) override;
   const char *adminPassword() override { return cfg_.adminPass; }
   const uint16_t *frame() override { return fb_; }
@@ -45,7 +49,9 @@ class App : public web::Api {
  private:
   // bring-up
   void initHardware();
-  void startWifi(bool forcePortal);
+  void startWifi();
+  void serviceWifi(uint32_t now);
+  void bootOnline();
   void startServices();
   void applyAudioConfig();
   // loop pieces
@@ -119,11 +125,13 @@ class App : public web::Api {
   AudioEngine audio_;
   IaxSession session_;
   web::WebUi web_;
-  std::unique_ptr<WiFiManager> wm_;
+  wifi::Store wifiStore_;
+  wifi::Portal wifiPortal_;
+  WifiLink link_;
   uint16_t *fb_ = nullptr;
   ui::Model m_;
-  bool portal_ = false, portalNeedsSave_ = false, portalSaved_ = false, servicesUp_ = false, dirty_ = true;
-  uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, lastWifiRetry_ = 0, saverSince_ = 0;
+  bool portal_ = false, booting_ = true, gaveUpShown_ = false, servicesUp_ = false, dirty_ = true;
+  uint32_t lastRender_ = 0, lastSensors_ = 0, toastUntil_ = 0, lastActivity_ = 0, saverSince_ = 0;
   // touch
   bool touching_ = false, swallow_ = false, gearArmed_ = false, needLift_ = true;
   int tx0_ = 0, ty0_ = 0, tcx_ = 0, tcy_ = 0;

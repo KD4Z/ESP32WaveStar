@@ -8,7 +8,7 @@ import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # header or path fragment -> word that NOTICE must contain
 COMPONENTS = {
-    'WiFiManager.h': 'WiFiManager',
+    'DNSServer.h': 'DNSServer',
     'HTTPClient.h': 'HTTPClient',
     'WebServer.h': 'WebServer',
     'ESPmDNS.h': 'ESPmDNS',

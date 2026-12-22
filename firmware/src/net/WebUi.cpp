@@ -65,6 +65,18 @@ void WebUi::begin(Api &api)
       if (api_->applyMacros(body, err)) server_.send(200, "text/plain", err.length() ? err : String("ok"));
       else server_.send(400, "text/plain", err);
     });
+    server_.on("/api/wifi", HTTP_GET, [this]() {
+      if (!authorized()) return;
+      server_.sendHeader("Cache-Control", "no-store");
+      server_.send(200, "text/plain", api_->wifiText());
+    });
+    server_.on("/api/wifi", HTTP_POST, [this]() {
+      if (!authorized()) return;
+      String body = server_.arg("plain");
+      String err;
+      if (api_->applyWifi(body, err)) server_.send(200, "text/plain", err.length() ? err : String("ok"));
+      else server_.send(400, "text/plain", err);
+    });
     server_.on("/api/status", HTTP_GET, [this]() {
       if (!authorized()) return;
       server_.sendHeader("Cache-Control", "no-store");

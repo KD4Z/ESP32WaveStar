@@ -14,10 +14,9 @@ THIRD-PARTY COMPONENTS
 These keep their own licences. Keep this list in step with the code: run `python3 tools/check_notice.py`.
 
 Compiled into the firmware
-  Arduino-ESP32 core 3.3.12 (esp32:esp32)   LGPL-2.1-or-later for the core libraries (WiFi, HTTPClient, WebServer, ESPmDNS,
-                                            Preferences, ArduinoOTA, WiFiClientSecure); Apache-2.0 for the parts from ESP-IDF
+  Arduino-ESP32 core 3.3.12 (esp32:esp32)   LGPL-2.1-or-later for the core libraries (WiFi, HTTPClient, WebServer, DNSServer,
+                                            ESPmDNS, Preferences, ArduinoOTA, WiFiClientSecure); Apache-2.0 for the parts from ESP-IDF
   ESP-IDF (via the core)                    Apache-2.0 (drivers, FreeRTOS wrapper, mbedTLS, lwIP is BSD-3-Clause)
-  WiFiManager 2.0.17 (tzapu)                MIT
   AXS15231B panel driver, hw/ExternLib      Apache-2.0, Copyright Espressif Systems (Shanghai) CO LTD (headers kept)
   Codec register sequences (hw/Codecs.cpp) follow Espressif esp_codec_dev, Apache-2.0
   Liberation Sans (bitmap fonts generated    SIL Open Font License 1.1, Copyright Red Hat, Inc. / Liberation Fonts contributors

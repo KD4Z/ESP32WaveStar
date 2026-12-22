@@ -24,7 +24,7 @@ test/      host tests (g++ only)           tools/   mock hub, UI preview, font g
 | Task | Core | Priority | Does |
 |---|---|---|---|
 | `audio` (AudioEngine) | 1 | 6 | one loop per 20 ms, paced by the blocking I2S read: mic path, jitter pop, speaker path, amplifier |
-| Arduino `loop` (App) | 1 | 1 | touch, buttons, model sync, drawing and the 12 ms panel push, web server, portal, OTA |
+| Arduino `loop` (App) | 1 | 1 | touch, buttons, model sync, drawing and the 12 ms panel push, web server, Wi-Fi set-up portal and connect rotation (`WifiLink`), OTA |
 | `iax` (IaxSession) | 0 | 4 | commands from the UI, DNS lookup, Iax2Client::service, moves frames between the TX ring and the wire |
 | `register` | 0 | 1 | optional registry refresh (HTTPS) |
 | Wi-Fi / lwIP | 0 | system | |
@@ -100,5 +100,5 @@ macro editor are open. Settings tab order: Levels, Audio, Macros, Toggles, Sched
 round trips, jitter buffer cases, frame and IE codec, DNS and registry-record parsing, ring buffer across two threads), then
 seven IAX2 scenarios of the real `Iax2Client` against the independent mock hub (CallToken+MD5+talk+echo, wrong secret, no
 CallToken/no auth, plaintext opt-in, 25 % packet loss, no answer, remote hangup), then a render of all UI states.
-Not covered: anything that needs the board (drivers, I2S timing, touch), Wi-Fi, WiFiManager flow, the web page in a browser, and a real
+Not covered: anything that needs the board (drivers, I2S timing, touch), Wi-Fi (the set-up portal, the scan and the connect rotation; only the credential list in `net/WifiCreds.h` is tested on the host), the web page in a browser, and a real
 ASL node.
