@@ -20,6 +20,10 @@ FONTS = [  # name, file, px size, characters
     ('TITLE', BOLD, 22, TEXT),
     ('KEY', BOLD, 27, KEYSET),
     ('NUM', BOLD, 46, DIGITS),
+    ('SV1', BOLD, 21, TEXT),   # screen saver: each line a little larger than the normal text
+    ('SV2', BOLD, 31, TEXT),
+    ('SV3', REG, 20, TEXT),
+    ('SV4', REG, 16, TEXT),
 ]
 
 

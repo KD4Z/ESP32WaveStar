@@ -258,8 +258,9 @@ Rect sBeeps(bool p) { return p ? Rect{ 8, 234, 156, 34 } : Rect{ 120, 92, 250, 3
 Rect sPttLock(bool p) { return p ? Rect{ 8, 272, 156, 34 } : Rect{ 382, 56, 250, 34 }; }
 Rect sAutoRc(bool p) { return p ? Rect{ 8, 310, 156, 34 } : Rect{ 382, 92, 250, 34 }; }
 Rect sSaver(bool p) { return p ? Rect{ 8, 348, 156, 66 } : Rect{ 120, 128, 250, 34 }; }
-// the Off | 10 | 30 selector inside the row (36 px per segment)
-int sSaverX(bool p) { Rect r = sSaver(p); return p ? r.x + 22 : r.x + r.w - 124; }
+// the Off | 5 | 15 | 30 selector inside the row (32 px per segment)
+int sSaverX(bool p) { Rect r = sSaver(p); return p ? r.x + 12 : r.x + r.w - 136; }
+const int kSaverMins[4] = { 0, 5, 15, 30 };
 int sSaverY(bool p) { Rect r = sSaver(p); return p ? r.y + 34 : r.y + 3; }
 // Audio: five vertical sliders and a Flat button
 int eqCx(bool p, int i) { return p ? 24 + i * 31 : 162 + i * 80; }
@@ -441,17 +442,23 @@ void Ui::renderSchedEdit(Canvas &c, const Model &m)
   }
 }
 
-// Black frame with a small block of text that hops to another place every 15 s (the app bumps saverSlot) so no pixel stays lit.
+// Black frame with a block of text that hops to another place every 15 s (the app bumps saverSlot) so no pixel stays lit.
+// The backlight is nearly off here, so the text is large, white, and the link state sits on a coloured plate:
+// amber while linked, red without Wi-Fi, green otherwise.
 void Ui::renderSaver(Canvas &c, const Model &m)
 {
+  constexpr Color SV_WHITE = hex(0xFFFFFF), SV_AMBER = hex(0xB45309), SV_RED = hex(0xC81E1E), SV_GREEN = hex(0x15803D);
   c.clear(hex(0x000000));
   const int cw = c.width(), ch = c.height();
-  char l1[40], l1b[24] = "", bat[32], tm[8];
+  char l1[40], l1b[24] = "", bat[32], tm[8], up[12] = "";
   if (m.link == Link::Connected) snprintf(l1, sizeof(l1), "Connected to node %s", m.node);
   else if (m.reconnecting) snprintf(l1, sizeof(l1), "Reconnecting");
   else if (m.link == Link::Idle || m.link == Link::Failed) snprintf(l1, sizeof(l1), "Idle");
   else snprintf(l1, sizeof(l1), "Connecting");
-  if (Canvas::textWidth(l1, FONT_BODYB) > cw - 12) {  // narrow frame: break before "node"
+  const Color plate = m.link == Link::Connected ? SV_AMBER : (m.wifiBars < 0 ? SV_RED : SV_GREEN);
+  const Font &f1 = FONT_SV1, &f2 = FONT_SV2, &f3 = FONT_SV3, &f4 = FONT_SV4;
+  const int padX = 12, padY = 5;
+  if (Canvas::textWidth(l1, f1) > cw - 2 * padX - 8) {  // narrow frame: break before "node"
     if (char *p = strstr(l1, "node ")) {
       snprintf(l1b, sizeof(l1b), "%s", p);
       *p = 0;
@@ -459,19 +466,32 @@ void Ui::renderSaver(Canvas &c, const Model &m)
     }
   }
   snprintf(tm, sizeof(tm), "%s", m.clock[0] ? m.clock : "--:--");
+  if (m.link == Link::Connected) snprintf(up, sizeof(up), "%u:%02u:%02u", (unsigned)(m.connectedSec / 3600), (unsigned)(m.connectedSec / 60 % 60), (unsigned)(m.connectedSec % 60));
   if (m.battPct >= 0) snprintf(bat, sizeof(bat), "Battery %d%%%s", m.battPct, m.charging ? " (charging)" : "");
   else snprintf(bat, sizeof(bat), "Battery --");
-  const char *l4 = "Tap to resume";
+  const char *l5 = "Tap to resume";
 
-  const Font &f1 = FONT_BODYB, &f2 = FONT_TITLE, &f3 = FONT_BODY, &f4 = FONT_SMALL;
+  // the clock line carries the time linked, after a middle dot; if that does not fit, it gets a line of its own
+  char clockLine[32];
+  snprintf(clockLine, sizeof(clockLine), up[0] ? "%s  \u00b7  %s" : "%s", tm, up);
+  bool upOwnLine = false;
+  if (up[0] && Canvas::textWidth(clockLine, f2) > cw - 8) {
+    snprintf(clockLine, sizeof(clockLine), "%s", tm);
+    upOwnLine = true;
+  }
+
   const int gap = 6;
-  int bw = Canvas::textWidth(l1, f1), bh = f1.height + f2.height + f3.height + f4.height + gap * 3;
-  int t;
-  if ((t = Canvas::textWidth(l1b, f1)) > bw) bw = t;
-  if (l1b[0]) bh += f1.height;
-  if ((t = Canvas::textWidth(tm, f2)) > bw) bw = t;
+  int lines1 = l1b[0] ? 2 : 1;
+  int pw = Canvas::textWidth(l1, f1), t;
+  if ((t = Canvas::textWidth(l1b, f1)) > pw) pw = t;
+  pw += 2 * padX;
+  int ph = lines1 * f1.height + 2 * padY;
+  int bw = pw, bh = ph + gap + f2.height + gap + f3.height + gap + f4.height;
+  if (upOwnLine) bh += f3.height;
+  if ((t = Canvas::textWidth(clockLine, f2)) > bw) bw = t;
   if ((t = Canvas::textWidth(bat, f3)) > bw) bw = t;
-  if ((t = Canvas::textWidth(l4, f4)) > bw) bw = t;
+  if (upOwnLine && (t = Canvas::textWidth(up, f3)) > bw) bw = t;
+  if ((t = Canvas::textWidth(l5, f4)) > bw) bw = t;
   if (bw > cw) bw = cw;
   // a pseudo-random spot per slot, kept inside the frame
   uint32_t h = (uint32_t)(m.saverSlot + 1) * 2654435761u;
@@ -481,18 +501,19 @@ void Ui::renderSaver(Canvas &c, const Model &m)
   int rx = cw - bw > 0 ? cw - bw : 0, ry = ch - bh > 0 ? ch - bh : 0;
   int x = (int)((h & 0xFFFF) % (uint32_t)(rx + 1)), y = (int)((h >> 16) % (uint32_t)(ry + 1));
   int cx = x + bw / 2;
-  c.text(cx, y, l1, f1, m.link == Link::Connected ? TEAL : DIM, Align::Center);
-  y += f1.height;
-  if (l1b[0]) {
-    c.text(cx, y, l1b, f1, TEAL, Align::Center);
-    y += f1.height;
-  }
-  y += gap;
-  c.text(cx, y, tm, f2, TEXT, Align::Center);
+  c.fillRoundRect(cx - pw / 2, y, pw, ph, 10, plate);
+  c.text(cx, y + padY, l1, f1, SV_WHITE, Align::Center);
+  if (l1b[0]) c.text(cx, y + padY + f1.height, l1b, f1, SV_WHITE, Align::Center);
+  y += ph + gap;
+  c.text(cx, y, clockLine, f2, SV_WHITE, Align::Center);
   y += f2.height + gap;
-  c.text(cx, y, bat, f3, DIM, Align::Center);
+  if (upOwnLine) {
+    c.text(cx, y, up, f3, SV_WHITE, Align::Center);
+    y += f3.height;
+  }
+  c.text(cx, y, bat, f3, hex(0xE8EEF4), Align::Center);
   y += f3.height + gap;
-  c.text(cx, y, l4, f4, FAINT, Align::Center);
+  c.text(cx, y, l5, f4, hex(0xB4C0CE), Align::Center);
 }
 
 void Ui::renderBoot(Canvas &c, const Model &m)
@@ -911,11 +932,13 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       Rect sv = sSaver(P);
       c.text(sv.x + (P ? 12 : 8), sv.y + 8, "Screen Saver", FONT_BODY, TEXT);
       {
-        int sx = sSaverX(P), sy = sSaverY(P), on = m.saverMin == 10 ? 1 : (m.saverMin == 30 ? 2 : 0);
-        static const char *const lab[3] = { "Off", "10", "30" };
-        c.fillRoundRect(sx, sy, 112, 28, 14, EDGE);
-        c.fillRoundRect(sx + 2 + on * 36, sy + 2, 36, 24, 12, TEAL_D);
-        for (int i = 0; i < 3; i++) c.text(sx + 20 + i * 36, sy + 6, lab[i], FONT_SMALL, i == on ? TEXT : DIM, Align::Center);
+        int sx = sSaverX(P), sy = sSaverY(P), on = 0;
+        static const char *const lab[4] = { "Off", "5", "15", "30" };
+        for (int i = 0; i < 4; i++)
+          if (kSaverMins[i] == m.saverMin) on = i;
+        c.fillRoundRect(sx, sy, 132, 28, 14, EDGE);
+        c.fillRoundRect(sx + 2 + on * 32, sy + 2, 32, 24, 12, TEAL_D);
+        for (int i = 0; i < 4; i++) c.text(sx + 18 + i * 32, sy + 6, lab[i], FONT_SMALL, i == on ? TEXT : DIM, Align::Center);
       }
       break;
     }
@@ -1084,11 +1107,11 @@ Hit Ui::hit(const Model &m, int x, int y)
       if (sAutoRc(P).contains(x, y)) return { Act::AutoReconnect, 0 };
       if (sSaver(P).contains(x, y)) {
         int rx = x - sSaverX(P) - 2;
-        if (rx >= 0 && rx < 108 && y >= sSaverY(P)) {
-          static const int mins[3] = { 0, 10, 30 };
-          return { Act::Saver, mins[rx / 36] };
-        }
-        return { Act::Saver, m.saverMin == 0 ? 10 : (m.saverMin == 10 ? 30 : 0) };  // a tap on the label steps to the next choice
+        if (rx >= 0 && rx < 128 && y >= sSaverY(P)) return { Act::Saver, kSaverMins[rx / 32] };
+        int cur = 0;
+        for (int i = 0; i < 4; i++)
+          if (kSaverMins[i] == m.saverMin) cur = i;
+        return { Act::Saver, kSaverMins[(cur + 1) % 4] };  // a tap on the label steps to the next choice
       }
     } else if (m.tab == 4) {
       for (int i = 0; i < SCHED_MAX; i++) {

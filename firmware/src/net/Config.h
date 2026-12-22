@@ -35,8 +35,8 @@ struct Config {
   uint8_t orient = 0;            // 0 = follow the motion sensor, 1 landscape, 2 portrait, 3 portrait flipped, 4 landscape flipped
   uint8_t imuRot = 0;            // sensor mounting: turn its x/y axes by this many quarter turns (0..3)
   char ev[6][40] = { "", "", "", "", "", "" };  // schedule events, see net/Schedule.h
-  uint8_t saverMin = 0;          // screen saver after this many idle minutes: 0 = off, 10 or 30
-  char tz[40] = "UTC0";          // POSIX time zone for the screen saver clock, e.g. EST5EDT,M3.2.0,M11.1.0
+  uint8_t saverMin = 0;          // screen saver after this many idle minutes: 0 = off, 5, 15 or 30
+  char tz[40] = "EST5EDT,M3.2.0,M11.1.0";  // POSIX time zone for the clocks (saver, schedule); "UTC0" was the first default and is read as unset
   uint16_t dimSeconds = 120;     // dim the screen after this long without touch (0 = never)
   char hostname[32] = "";        // mDNS / Wi-Fi name; empty = espwavestar-<mac>
   char adminPass[32] = "";       // HTTP basic-auth password for the web page ("admin"); empty = open

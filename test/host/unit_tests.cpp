@@ -672,11 +672,15 @@ static void testSaverUi()
   m.tab = 1;
   for (int p = 0; p < 2; p++) {
     m.portrait = p;
-    int sx = p ? 30 : 246, sy = p ? 382 : 131, lx = p ? 20 : 130, ly = p ? 356 : 134;  // selector origin; a point on the label
-    CHECK(Ui::hit(m, sx + 20, sy + 12) == (Hit{ Act::Saver, 0 }));
-    CHECK(Ui::hit(m, sx + 56, sy + 12) == (Hit{ Act::Saver, 10 }));
-    CHECK(Ui::hit(m, sx + 92, sy + 12) == (Hit{ Act::Saver, 30 }));
-    CHECK(Ui::hit(m, lx, ly) == (Hit{ Act::Saver, 10 }));  // label: steps Off -> 10
+    int sx = p ? 20 : 234, sy = p ? 382 : 131, lx = p ? 20 : 130, ly = p ? 356 : 134;  // selector origin; a point on the label
+    CHECK(Ui::hit(m, sx + 18, sy + 12) == (Hit{ Act::Saver, 0 }));
+    CHECK(Ui::hit(m, sx + 50, sy + 12) == (Hit{ Act::Saver, 5 }));
+    CHECK(Ui::hit(m, sx + 82, sy + 12) == (Hit{ Act::Saver, 15 }));
+    CHECK(Ui::hit(m, sx + 114, sy + 12) == (Hit{ Act::Saver, 30 }));
+    CHECK(Ui::hit(m, lx, ly) == (Hit{ Act::Saver, 5 }));  // label: steps Off -> 5
+    m.saverMin = 30;
+    CHECK(Ui::hit(m, lx, ly) == (Hit{ Act::Saver, 0 }));  // and wraps round
+    m.saverMin = 0;
   }
 }
 

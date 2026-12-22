@@ -25,7 +25,7 @@ enum class Act : uint8_t {
   SchedDurDn, SchedDurUp,
   SchedAction,  // editor: arg 0 = connect, 1 = restart
   SchedKey,     // editor keypad: a digit, or '<' for backspace
-  Saver,     // the screen saver choice (arg = minutes: 0, 10 or 30)
+  Saver,     // the screen saver choice (arg = minutes: 0, 5, 15 or 30)
   Status,    // the Wi-Fi and battery icons: a toast with the signal level and the battery charge
 };
 

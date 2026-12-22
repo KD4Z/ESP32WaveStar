@@ -31,6 +31,6 @@ struct Font {
   }
 };
 
-extern const Font FONT_SMALL, FONT_BODY, FONT_BODYB, FONT_TITLE, FONT_KEY, FONT_NUM;
+extern const Font FONT_SMALL, FONT_BODY, FONT_BODYB, FONT_TITLE, FONT_KEY, FONT_NUM, FONT_SV1, FONT_SV2, FONT_SV3, FONT_SV4;
 
 }  // namespace gfx

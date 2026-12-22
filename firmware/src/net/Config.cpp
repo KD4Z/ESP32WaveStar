@@ -123,6 +123,7 @@ void Config::load()
     }
   }
   p.end();
+  if (!strcmp(tz, "UTC0")) snprintf(tz, sizeof(tz), "%s", Config().tz);  // saved by an early build before the zone could be chosen: use the default (UTC itself is "GMT0")
 }
 
 void Config::save() const
