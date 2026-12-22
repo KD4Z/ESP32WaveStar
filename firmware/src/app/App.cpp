@@ -238,6 +238,7 @@ void App::loop()
     lastSensors_ = now;
     battery_.poll(now);
     rssiDbm_ = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+    if (WiFi.status() == WL_CONNECTED) snprintf(m_.ssid, sizeof(m_.ssid), "%s", WiFi.SSID().c_str());
   }
   if (cfgDirty_ && !touching_ && m_.screen == Screen::Main) {
     cfgDirty_ = false;
@@ -497,7 +498,6 @@ void App::syncModel(uint32_t now)
   m_.nowMs = now;
   if (WiFi.status() == WL_CONNECTED) {
     snprintf(m_.ip, sizeof(m_.ip), "%s", WiFi.localIP().toString().c_str());
-    if (m_.screen == Screen::Settings && m_.tab == ui::TAB_NETWORK) snprintf(m_.ssid, sizeof(m_.ssid), "%s", WiFi.SSID().c_str());
   } else {
     m_.ip[0] = 0;
     m_.ssid[0] = 0;

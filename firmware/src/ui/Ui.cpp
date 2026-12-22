@@ -209,7 +209,7 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Audio", "Macros", "Toggles", "Schedule", "Network", "About" };
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Audio", "Macros", "Toggles", "Scheduler", "Network", "About" };
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
@@ -651,8 +651,14 @@ void Ui::renderMain(Canvas &c, const Model &m)
   // ---- status card
   Rect s = MainLayout::status(P);
   c.fillRoundRect(s.x, s.y, s.w, s.h, 14, CARD);
-  iconWifi(c, s.x + 12, s.y + 12, m.wifiBars);
-  iconBattery(c, s.x + 40, s.y + 13, m.battPct, m.charging);
+  const int iy = m.ssid[0] && !P ? -4 : 0;  // landscape: lift the icons to make room for the network name below them
+  iconWifi(c, s.x + 12, s.y + 12 + iy, m.wifiBars);
+  iconBattery(c, s.x + 40, s.y + 13 + iy, m.battPct, m.charging);
+  if (m.ssid[0]) {  // the network we are on, under the icons
+    char fit[40];
+    ellipsize(fit, sizeof(fit), m.ssid, FONT_SMALL, s.w - 24);
+    c.text(s.x + 12, s.y + (P ? 26 : 22), fit, FONT_SMALL, DIM);
+  }
   Rect g = MainLayout::gear(P);
   const bool gearDown = isPressed(m, Act::OpenSettings);  // teal while held: the settings open on release
   if (gearDown) c.fillRoundRect(g.x, g.y, g.w, g.h, 10, TEAL_D);

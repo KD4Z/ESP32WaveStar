@@ -31,6 +31,7 @@ int main(int argc, char **argv)
   Model base;
   base.screen = Screen::Main;
   base.wifiBars = 3;
+  snprintf(base.ssid, sizeof(base.ssid), "HomeNet-5G");
   base.battPct = 72;
   snprintf(base.version, sizeof(base.version), "38a90af-dirty");
   snprintf(base.built, sizeof(base.built), "2026-12-20 14:05");
