@@ -327,6 +327,11 @@ int micFromBar(int v) { return MIC_MIN + (v + 1) / 2; }
 void Ui::render(Canvas &c, const Model &m)
 {
   c.resetClip();
+  if (m.screen == Screen::Update) {  // nothing else may draw over a firmware update
+    c.clear(BG);
+    renderUpdate(c, m);
+    return;
+  }
   if (m.saver) {
     renderSaver(c, m);
     return;
@@ -577,6 +582,29 @@ void Ui::renderBoot(Canvas &c, const Model &m)
     char fit[56];
     ellipsize(fit, sizeof(fit), m.status, FONT_SMALL, cw - 16);
     c.text(cw / 2, (m.portrait ? 156 : 140) + oy, fit, FONT_SMALL, FAINT, Align::Center);
+  }
+}
+
+void Ui::renderUpdate(Canvas &c, const Model &m)
+{
+  const int cw = c.width(), oy = (c.height() - H) / 2;
+  const float cx = cw / 2.0f, cy = 30 + oy, a = 18, b = 5;
+  c.fillTriangle(cx, cy - a, cx - b, cy - b, cx + b, cy - b, TEAL);
+  c.fillTriangle(cx, cy + a, cx - b, cy + b, cx + b, cy + b, TEAL);
+  c.fillTriangle(cx - a, cy, cx - b, cy - b, cx - b, cy + b, TEAL);
+  c.fillTriangle(cx + a, cy, cx + b, cy - b, cx + b, cy + b, TEAL);
+  c.fillRect((int)(cx - b), (int)(cy - b), (int)(2 * b), (int)(2 * b), TEAL);
+  c.text(cw / 2, 58 + oy, m.updPct >= 100 ? "Update complete" : "Updating firmware", m.portrait ? FONT_BODYB : FONT_TITLE, TEXT, Align::Center);
+  const int bw = m.portrait ? 132 : 420, bx = (cw - bw) / 2, by = 100 + oy;
+  c.fillRoundRect(bx, by, bw, 12, 6, CARD2);
+  const int fw = bw * (m.updPct > 100 ? 100 : m.updPct) / 100;
+  if (fw >= 12) c.fillRoundRect(bx, by, fw, 12, 6, TEAL);
+  else if (fw > 0) c.fillRect(bx, by, fw, 12, TEAL);
+  if (m.portrait) {
+    c.text(cw / 2, 124 + oy, m.updPct >= 100 ? "Restarting\u2026" : "Do not power off", FONT_BODY, DIM, Align::Center);
+    c.text(cw / 2, 146 + oy, "It restarts when done", FONT_SMALL, FAINT, Align::Center);
+  } else {
+    c.text(cw / 2, 124, m.updPct >= 100 ? "Restarting\u2026" : "Do not power off. The device will restart when the update is finished.", FONT_BODY, DIM, Align::Center);
   }
 }
 

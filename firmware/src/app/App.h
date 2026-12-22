@@ -53,6 +53,7 @@ class App : public web::Api {
   void serviceWifi(uint32_t now);
   void bootOnline();
   void startServices();
+  void showUpdate(int pct);  // full-screen "firmware is being updated" notice for an OTA upload
   void applyAudioConfig();
   // loop pieces
   void handleTouch(uint32_t now);

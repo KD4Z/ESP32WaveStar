@@ -74,6 +74,7 @@ class Ui {
 
  private:
   static void renderBoot(gfx::Canvas &c, const Model &m);
+  static void renderUpdate(gfx::Canvas &c, const Model &m);
   static void renderWifiSetup(gfx::Canvas &c, const Model &m);
   static void renderMain(gfx::Canvas &c, const Model &m);
   static void renderSettings(gfx::Canvas &c, const Model &m);

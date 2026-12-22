@@ -5,7 +5,7 @@
 
 namespace ui {
 
-enum class Screen : uint8_t { Boot, WifiSetup, Main, Settings, TouchTest };
+enum class Screen : uint8_t { Boot, WifiSetup, Main, Settings, TouchTest, Update };
 enum class Link : uint8_t { Idle, Resolving, Calling, Authenticating, Connected, Failed };
 
 enum class Act : uint8_t {
@@ -68,6 +68,7 @@ struct MacRow {
 
 struct Model {
   Screen screen = Screen::Boot;
+  uint8_t updPct = 0;         // Update: firmware upload progress, 0..100 (100 = written, restarting)
   bool restarting = false;    // Settings: Restart was tapped and the board is about to reboot
   bool wifiOpening = false;   // Settings: the Wi-Fi setup button was tapped and the portal is about to start
   int16_t ttX = 0, ttY = 0;   // TouchTest: where the next target is, and how far along we are

@@ -144,6 +144,10 @@ int main(int argc, char **argv)
   shot("boot", m);
   m = base; m.screen = Screen::Settings; m.wifiOpening = true;
   shot("settings_wifi_opening", m);
+  m = base; m.screen = Screen::Update; m.updPct = 63;
+  shot("update", m);
+  m = base; m.portrait = true; m.screen = Screen::Update; m.updPct = 100;
+  shot("update_portrait", m);
   m = base; m.screen = Screen::TouchTest; m.ttX = 570; m.ttY = 86; m.ttIndex = 11; m.ttTotal = 31;
   shot("touch_test", m);
   // portrait

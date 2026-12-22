@@ -213,11 +213,39 @@ void App::startServices()
   web_.begin(*this);
   ArduinoOTA.setHostname(host.c_str());
   if (cfg_.adminPass[0]) ArduinoOTA.setPassword(cfg_.adminPass);
-  ArduinoOTA.onProgress([](unsigned int, unsigned int) { esp_task_wdt_reset(); });  // an upload blocks handle() for its whole length
+  // an upload blocks handle() for its whole length: keep the watchdog fed and paint the update screen from these callbacks
+  static App *self;
+  self = this;
+  ArduinoOTA.onStart([] { if (self->tx_) self->stopTx(); self->userHangup(); self->showUpdate(0); });
+  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+    esp_task_wdt_reset();
+    static int last = -1;
+    int pct = total ? (int)(done * 100ULL / total) : 0;
+    if (pct > 99) pct = 99;
+    if (pct != last && (pct % 2 == 0 || pct == 99)) { last = pct; self->showUpdate(pct); }
+  });
+  ArduinoOTA.onEnd([] { self->showUpdate(100); delay(1500); });  // the library restarts the board right after this
+  ArduinoOTA.onError([](ota_error_t) { self->m_.screen = Screen::Main; self->m_.updPct = 0; self->dirty_ = true; });
   ArduinoOTA.begin();
   servicesUp_ = true;
   snprintf(m_.host, sizeof(m_.host), "%s.local", host.c_str());
   Serial.printf("online: http://%s.local  %s\n", host.c_str(), WiFi.localIP().toString().c_str());
+}
+
+void App::showUpdate(int pct)
+{
+  m_.screen = Screen::Update;
+  m_.updPct = (uint8_t)pct;
+  m_.saver = false;
+  m_.toast[0] = 0;
+  if (!displayOn_ || dimmed_ || saver_) {
+    displayOn_ = true;
+    dimmed_ = saver_ = false;
+    display_.setBacklight(cfg_.brightness);
+  }
+  dirty_ = true;
+  lastRender_ = 0;
+  render(millis());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
