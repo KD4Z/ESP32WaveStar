@@ -1,9 +1,12 @@
 # ESPWaveStar
 
-An AllStarLink **radioless node client** for the Waveshare **ESP32-S3-Touch-LCD-3.49**: a touch keypad, TALK and MUTE buttons, and
-IAX2 voice over Wi-Fi through the board's own microphones and speaker. Type a node number, press Connect, press and hold TALK.
+An AllStarLink **radioless node client** for the Waveshare **ESP32-S3-Touch-LCD-3.49** device. This project creates an Authenticated, standalone AllStarLink client.  This device combines a ESP32 microcontroller, LCD touch screen, Microphones, speaker and battery in an All-In-One hardware package.  This project utilizes the IAX2 protocol supporting voice over Wi-Fi through the board's own microphones and speaker.
 
 ![main screen](docs/screens/main_connected.png)
+
+## Hardware
+Vendor link:  <https://www.waveshare.com/esp32-s3-touch-lcd-3.49.htm?sku=32373>
+Wiki: <https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.49>
 
 ## Status
 
@@ -19,7 +22,7 @@ hardware; `docs/TODO.md` lists what is planned next.
 ./build.sh                 # compile (needs arduino-cli, esp32:esp32@3.3.12)
 ./build.sh /dev/ttyACM0    # compile and flash over USB
 ```
-**Flashing replaces whatever is on the board** (for example Phosphor); there is no backup step.
+**Flashing replaces whatever is on the board**; there is no backup step.
 
 ## First-time flashing (no build tools needed)
 
@@ -112,15 +115,14 @@ All images are rendered by the same drawing code the board runs (`tools/ui_previ
 
 ### Portrait (board held upright)
 
+Most all of the screens are useable in Portrait mode except selection lists that need wider space to be useful.  Holding the device upright with the LCD facing to the left, use of the bottom physical button (labeled BOOT) will engage PTT. 
+
+There are microphones centered on the top and bottom as viewed when in the horizontal position.  The Settings configuration allows selection of each microphone separately, summed or in differential.  For upright use, choose the bottom mic for best performance.
+
 ![portrait, connected](docs/screens/p_main_connected.png)
 
 **Connected**, portrait: status card on top, DTMF pad, TALK, the volume slider and Mute / Disconnect at the bottom.
 
-### Web page link map
-
-While connected, the settings web page draws a map of the nodes linked to the node you called: teal lines are transceive, amber receive only, dotted grey still connecting. Callsigns are printed along each line and in the hover text.
-
-![web page link map](docs/screens/webpage_link_map.png)
 
 ## Tests (no board needed)
 
