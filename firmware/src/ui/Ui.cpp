@@ -395,14 +395,6 @@ void Ui::render(Canvas &c, const Model &m)
   }
 }
 
-// One line describing an event: "07:30  Connect 1006  1 h"
-static void schedSummary(char *out, size_t cap, const SchedRow &e)
-{
-  char d[16];
-  durText(d, sizeof(d), e.dur);
-  if (e.restart) snprintf(out, cap, "%02d:%02d  Restart", e.hour, e.minute);
-  else snprintf(out, cap, "%02d:%02d  %s  %s", e.hour, e.minute, e.node[0] ? e.node : "no node", d);
-}
 static bool schedUnused(const SchedRow &e) { return !e.on && !e.restart && !e.node[0] && e.hour == 0 && e.minute == 0; }
 
 void Ui::renderSchedTab(Canvas &c, const Model &m, const Rect &cd)
