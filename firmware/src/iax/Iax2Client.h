@@ -41,7 +41,7 @@ struct Events {
 struct CallParams {
   char called[24] = "";         // called number: the node to link to (or the extension on a hub); empty = none sent (extension "s")
   char callingNumber[24] = "";  // our node number
-  char callingName[96] = "";    // shown by the far end (callsign); in Web Transceiver mode "TOKEN/CALLSIGN"
+  char callingName[96] = "";    // shown by the far end (callsign); in App Authentication mode "TOKEN/CALLSIGN"
   char username[40] = "";       // IAX user on the far end; empty = none sent
   char secret[64] = "";
   char context[24] = "";        // called context; empty = the user's default

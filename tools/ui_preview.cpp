@@ -78,17 +78,18 @@ int main(int argc, char **argv)
   for (int pt = 0; pt < 2; pt++) {
     for (int tab = 0; tab < TAB_COUNT; tab++) {
       m = base; m.portrait = pt; m.screen = Screen::Settings; m.tab = tab; m.pttLatch = true; m.pttLock = true;
+      if (!pt && tab >= 5) m.tabScroll = (int16_t)Ui::tabMaxScroll();  // the rail starts at the top: scroll it so the open tab shows
       if (tab == TAB_MACROS) {
-        static const char *const d[] = { "Repeater ID", "Link to 29332", "Disconnect all", "A very long macro name", "Status" };
-        static const char *const g[] = { "*1", "*329332", "*1", "*8123456789012345678", "*#" };
+        static const char *const d[] = { "Repeater ID", "Link to 1006", "Disconnect all", "A very long macro name", "Status" };
+        static const char *const g[] = { "*1", "*31006", "*1", "*8123456789012345678", "*#" };
         for (int k = 0; k < 5; k++) { snprintf(m.mac[k].desc, sizeof(m.mac[k].desc), "%s", d[k]); snprintf(m.mac[k].digits, sizeof(m.mac[k].digits), "%s", g[k]); }
         m.macCount = 5;
       }
       m.macKeep = true;
-      if (tab == TAB_UPDATE) { m.updState = 2; m.updCount = 5; m.updSel = (pt ? 0 : 3); const char *tg[5] = { "v1.1.108", "v1.1.107", "v1.1.106", "v1.1.105", "v1.1.104" }; for (int k = 0; k < 5; k++) { snprintf(m.updTags[k], sizeof(m.updTags[k]), "%s", tg[k]); m.updRel[k] = (int8_t)(k < 2 ? 1 : (k == 2 ? 0 : -1)); } snprintf(m.buildNum, sizeof(m.buildNum), "1.1.106"); }
+      if (tab == TAB_UPDATE) { m.updPre = true; m.updState = 2; m.updCount = 5; m.updSel = (pt ? 0 : 3); const char *tg[5] = { "v1.1.108", "v1.1.107", "v1.1.106", "v1.1.105", "v1.1.104" }; for (int k = 0; k < 5; k++) { snprintf(m.updTags[k], sizeof(m.updTags[k]), "%s", tg[k]); m.updRel[k] = (int8_t)(k < 2 ? 1 : (k == 2 ? 0 : -1)); } snprintf(m.buildNum, sizeof(m.buildNum), "1.1.106"); }
       if (tab == TAB_MIC) { m.micMode = 3; m.micTrim = 58; }
       if (tab == TAB_SCHEDULE) {
-        m.sched[0] = { true, false, 7, 30, "29332", 60 };
+        m.sched[0] = { true, false, 7, 30, "1006", 60 };
         m.sched[1] = { true, true, 3, 0, "", 0 };
         m.sched[2] = { false, false, 19, 5, "55555", 0 };
         m.sched[4] = { true, false, 12, 0, "1999", 90 };
@@ -104,7 +105,7 @@ int main(int argc, char **argv)
     for (int k = 0; k < 3; k++) {
       m = base; m.portrait = pt; m.saver = true; m.battPct = 82; m.charging = k == 2; snprintf(m.clock, sizeof(m.clock), "14:05");
       m.saverSlot = (uint16_t)(k * 7);
-      if (k == 1) { m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "29332"); }
+      if (k == 1) { m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "1006"); }
       if (k == 2) { m.reconnecting = true; m.saverSlot = 3; }
       char nm[40];
       snprintf(nm, sizeof(nm), "%ssaver%d", pt ? "p_" : "", k);
@@ -113,11 +114,11 @@ int main(int argc, char **argv)
   }
   // schedule editor (portrait only), a scrolled tab rail, and an empty list
   m = base; m.portrait = true; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.schedEdit = 0;
-  m.sched[0] = { true, false, 7, 30, "29332", 60 };
+  m.sched[0] = { true, false, 7, 30, "1006", 60 };
   shot("p_sched_edit", m);
   m.sched[0].restart = true; m.sched[0].node[0] = 0;
   shot("p_sched_edit_restart", m);
-  m = base; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.schedEdit = 0; m.sched[0] = { true, false, 7, 30, "29332", 60 };
+  m = base; m.screen = Screen::Settings; m.tab = TAB_SCHEDULE; m.schedEdit = 0; m.sched[0] = { true, false, 7, 30, "1006", 60 };
   shot("sched_edit", m);
   m.sched[0].restart = true;
   shot("sched_edit_restart", m);
@@ -126,16 +127,16 @@ int main(int argc, char **argv)
   // macros: the editor on each field (with shift), the chooser, and a scrolled tab list
   m = base; m.screen = Screen::Settings; m.tab = TAB_MACROS; m.macCount = 3; m.macEdit = 1; m.nowMs = 1000;
   snprintf(m.mac[0].desc, sizeof(m.mac[0].desc), "Repeater ID"); snprintf(m.mac[0].digits, sizeof(m.mac[0].digits), "*1");
-  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 29332"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*329332");
+  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 1006"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*31006");
   snprintf(m.mac[2].desc, sizeof(m.mac[2].desc), "WWWWWWWWWWWWWWWWWWWW"); snprintf(m.mac[2].digits, sizeof(m.mac[2].digits), "*8123456789012345678");
   shot("mac_edit_desc", m);
   m.macField = 1; m.pressed = { Act::MacKey, '5' };
   shot("mac_edit_digits", m);
   m.macEdit = 2; m.macField = 0; m.macShift = true; m.pressed = {};
   shot("mac_edit_long", m);
-  m = base; m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "29332"); m.macOpen = true; m.macCount = 3;
+  m = base; m.link = Link::Connected; snprintf(m.node, sizeof(m.node), "1006"); m.macOpen = true; m.macCount = 3;
   snprintf(m.mac[0].desc, sizeof(m.mac[0].desc), "Repeater ID"); snprintf(m.mac[0].digits, sizeof(m.mac[0].digits), "*1");
-  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 29332"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*329332");
+  snprintf(m.mac[1].desc, sizeof(m.mac[1].desc), "Link to Hub 1006"); snprintf(m.mac[1].digits, sizeof(m.mac[1].digits), "*31006");
   snprintf(m.mac[2].desc, sizeof(m.mac[2].desc), "WWWWWWWWWWWWWWWWWWWW"); snprintf(m.mac[2].digits, sizeof(m.mac[2].digits), "*8123456789012345678");
   m.pressed = { Act::MacPick, 1 };
   shot("mac_chooser", m);
@@ -185,10 +186,10 @@ int main(int argc, char **argv)
   {
     struct R { const char *n, *call, *server, *desc, *loc; bool keep; };
     static const R rows[] = {
-      { "49759", "KD4Z", "KD4Z-QTH", "900 AllStar", "Canton, GA", true },
-      { "40894", "M0HOY", "M0HOY", "HUBNet - Parrot Node", "HUBNet Audio Test Server", true },
-      { "29931", "K5TEX/HUB2", "ATL927HUB2", "ATL 927 HUB - ATL 927 HUB 2", "- ATLANTA", false },
-      { "2000", "WB6NIL", "aws-east", "ASL Public Hub - AllStarLink", "aws-east2ls-ast0", false },
+      { "1001", "KD4Z", "KD4Z-QTH", "900 AllStar", "Canton, GA", true },
+      { "1004", "N0CALL", "N0CALL", "Test Parrot Node", "Test Server", true },
+      { "1002", "N0CALL/HUB2", "TESTHUB2", "Test Hub - Test Hub 2", "- ANYTOWN", false },
+      { "2000", "N0CALL-2", "test-east", "ASL Public Hub - AllStarLink", "test-host-0", false },
       { "55555", "", "", "", "", false },
     };
     m = base; m.favOpen = true; m.favCount = 5;

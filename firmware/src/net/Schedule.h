@@ -22,7 +22,7 @@ struct Event {
   }
 };
 
-// Stored and exchanged as text: "<on 0|1>,<HH:MM>,<c|r>,<node>,<minutes>"  e.g. "1,07:30,c,29332,60". An empty string is an unused slot.
+// Stored and exchanged as text: "<on 0|1>,<HH:MM>,<c|r>,<node>,<minutes>"  e.g. "1,07:30,c,1006,60". An empty string is an unused slot.
 inline bool parse(const char *s, Event &e)
 {
   e = Event();

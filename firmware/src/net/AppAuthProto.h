@@ -1,5 +1,5 @@
 #pragma once
-// AllStarLink App Authentication (ASL002, the replacement for "Web Transceiver" / WT logins): the parts that need no network
+// AllStarLink App Authentication (ASL002, replaces the legacy "Web Transceiver" / WT login; this is the RV1 form, TOKEN/CALLSIGN): the parts that need no network
 // and no Arduino, so the host tests compile them.
 //
 //   1. POST https://api.allstarlink.org/v1/appauth/request   {"username","password","client-id"}  (portal callsign + website password)
@@ -93,6 +93,52 @@ inline size_t buildRequest(char *out, size_t cap, const char *user, const char *
   return pos;
 }
 
+// Pacing for token requests (ASL002: 1 per second per client-id; a persistent overrun earns a block of 5 minutes or more).
+// Time comes in as `nowMs`. Keep callers from hammering the API: a minimum gap between requests, and a growing back-off after
+// an HTTP 429.
+struct Throttle {
+  static constexpr uint32_t MIN_GAP_MS = 1100, BACKOFF_FIRST_MS = 10000, BACKOFF_MAX_MS = 300000;
+  bool armed = false;
+  uint32_t notBeforeMs = 0, backoffMs = 0;
+  // 0 = go ahead, otherwise how many ms until the next request may be sent
+  uint32_t waitMs(uint32_t nowMs) const
+  {
+    if (!armed) return 0;
+    int32_t d = (int32_t)(notBeforeMs - nowMs);
+    return d > 0 ? (uint32_t)d : 0;
+  }
+  void onSent(uint32_t nowMs) { armed = true; uint32_t t = nowMs + MIN_GAP_MS; if (!waitMs(nowMs) || (int32_t)(t - notBeforeMs) > 0) notBeforeMs = t; }
+  void onRateLimited(uint32_t nowMs)
+  {
+    backoffMs = backoffMs ? (backoffMs * 2 > BACKOFF_MAX_MS ? BACKOFF_MAX_MS : backoffMs * 2) : BACKOFF_FIRST_MS;
+    armed = true;
+    notBeforeMs = nowMs + backoffMs;
+  }
+  void onAnswered() { backoffMs = 0; }  // any reply other than 429 ends the back-off growth
+};
+
+// Legacy Web Transceiver login, the fallback for nodes that cannot do AppAuth yet (AllStarLink retires it about 2027-06-03):
+//   POST https://www.allstarlink.org/api/v2/auth-wt-legacy.php  {"username","password"}
+//   reply {"status":"OK","auth":1,"token":"<12 characters>"}   (failure: HTTP 401, {"status":"ERR","auth":0,"token":"","msg":...})
+// The token then goes alone in CALLING_NAME (no "/CALLSIGN": a name longer than 12 characters is read as the AppAuth form).
+constexpr const char *LEGACY_URL = "https://www.allstarlink.org/api/v2/auth-wt-legacy.php";
+
+inline size_t buildLegacyRequest(char *out, size_t cap, const char *user, const char *password)
+{
+  size_t pos = 0;
+  auto lit = [&](const char *s) { for (; *s && pos < cap; s++) out[pos++] = *s; };
+  lit("{\"username\":");
+  pos = putJsonString(out, cap, pos, user);
+  if (!pos) return 0;
+  lit(",\"password\":");
+  pos = putJsonString(out, cap, pos, password);
+  if (!pos) return 0;
+  lit("}");
+  if (pos >= cap) return 0;
+  out[pos] = 0;
+  return pos;
+}
+
 enum class Reply : uint8_t { Ok, Refused, Malformed };
 
 // Reads {"status":true|false,"auth-token":"..."|null}. Not a general JSON parser: the reply has two fixed keys.
@@ -134,6 +180,36 @@ inline Reply parseReply(const char *body, char *token, size_t cap)
   memcpy(token, t, n);
   token[n] = 0;
   return Reply::Ok;
+}
+
+// Reads {"status":"OK","auth":1,"token":"..."}; anything but auth 1 with a plain token is a refusal or malformed.
+inline Reply parseLegacyReply(const char *body, char *token, size_t cap)
+{
+  if (cap) token[0] = 0;
+  const char *a = skipTo(body, "auth");
+  if (!a) return Reply::Malformed;
+  if (*a != '1') return Reply::Refused;
+  const char *t = skipTo(body, "token");
+  if (!t || *t != '"') return Reply::Malformed;
+  t++;
+  size_t n = 0;
+  while (t[n] && t[n] != '"') {
+    if (!isAlnum(t[n])) return Reply::Malformed;
+    n++;
+  }
+  if (t[n] != '"' || n == 0 || n > MAX_STR || n >= cap) return Reply::Malformed;
+  memcpy(token, t, n);
+  token[n] = 0;
+  return Reply::Ok;
+}
+
+// Should a call that failed be tried again with the legacy login? Yes when the far end refused it (the client calls it a refusal:
+// a hang-up or reject before the call came up, or a hang-up with no reason within seconds of ACCEPT) and gave no reason of its
+// own (busy, no such node...). No for no answer at all, for a call we ended ourselves, and for the legacy attempt itself.
+inline bool legacyFallbackWanted(bool userEnded, bool alreadyLegacy, bool refused, const char *detail)
+{
+  if (userEnded || alreadyLegacy || !refused) return false;
+  return !strcmp(detail, "Refused after accept") || !strcmp(detail, "Remote hung up") || !strcmp(detail, "Rejected");
 }
 
 // CALLERID(name) the node expects: TOKEN/CALLSIGN, callsign in upper case. False when it does not fit.

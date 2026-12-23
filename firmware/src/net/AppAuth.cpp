@@ -25,11 +25,12 @@ struct Job {
   char user[MAX_STR + 1], pass[MAX_STR + 1], clientId[40];
   char token[MAX_STR + 1];
   char err[48];
-  bool ok;
+  bool ok, legacy;
   SemaphoreHandle_t done;
 };
 Job job;
 volatile bool running = false;
+Throttle throttle;
 
 void setErr(Job &j, const char *m) { snprintf(j.err, sizeof(j.err), "%s", m); }
 
@@ -37,17 +38,20 @@ void request(Job &j)
 {
   if (ESP.getFreeHeap() < HTTPS_MIN_FREE_HEAP) { setErr(j, "Low memory, try again"); return; }
   char body[2 * MAX_STR + 2 * MAX_STR + 96];
-  if (!buildRequest(body, sizeof(body), j.user, j.pass, j.clientId)) { setErr(j, "Login too long"); return; }
+  if (!(j.legacy ? buildLegacyRequest(body, sizeof(body), j.user, j.pass) : buildRequest(body, sizeof(body), j.user, j.pass, j.clientId))) { setErr(j, "Login too long"); return; }
   TlsPsram tls;  // outlives the client below
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();  // the body carries the website password: verify the server
   HTTPClient http;
   http.setTimeout(8000);
-  if (!http.begin(client, REQUEST_URL)) { setErr(j, "Sign-in failed"); return; }
+  if (!http.begin(client, j.legacy ? LEGACY_URL : REQUEST_URL)) { setErr(j, "Sign-in failed"); return; }
   http.addHeader("Content-Type", "application/json");
   int code = http.POST((uint8_t *)body, strlen(body));
   memset(body, 0, sizeof(body));
-  if (code == 429) { setErr(j, "Sign-in rate limited"); http.end(); return; }
+  if (code == 429) { if (!j.legacy) throttle.onRateLimited(millis()); setErr(j, "Sign-in rate limited"); http.end(); return; }
+  if (!j.legacy) throttle.onAnswered();
+  if (j.legacy && code == 401) { setErr(j, "Portal login refused"); http.end(); return; }
+  if (code == 400) { setErr(j, "Sign-in rejected (HTTP 400)"); http.end(); return; }
   if (code != 200) {
     if (code > 0) snprintf(j.err, sizeof(j.err), "Sign-in: HTTP %d", code);
     else snprintf(j.err, sizeof(j.err), "Sign-in: %s", HTTPClient::errorToString(code).c_str());
@@ -56,7 +60,7 @@ void request(Job &j)
   }
   String reply = http.getString();
   http.end();
-  switch (parseReply(reply.c_str(), j.token, sizeof(j.token))) {
+  switch (j.legacy ? parseLegacyReply(reply.c_str(), j.token, sizeof(j.token)) : parseReply(reply.c_str(), j.token, sizeof(j.token))) {
     case Reply::Ok: j.ok = true; break;
     case Reply::Refused: setErr(j, "Portal login refused"); break;
     default: setErr(j, "Unexpected sign-in reply"); break;
@@ -74,31 +78,58 @@ void taskEntry(void *)
 
 }  // namespace
 
-bool fetchToken(const Config &cfg, char *token, size_t tokenCap, char *err, size_t errCap)
+static bool fetch(bool legacy, const Config &cfg, char *token, size_t tokenCap, char *err, size_t errCap, CancelFn cancel, void *ctx)
 {
   auto fail = [&](const char *m) { snprintf(err, errCap, "%s", m); return false; };
   if (!cfg.aslUser[0] || !cfg.aslPass[0]) return fail("Portal login not set");
-  if (!validUuid(cfg.clientId)) return fail("No client id");
+  if (!legacy && !validUuid(cfg.clientId)) return fail("No client id");
   if (WiFi.status() != WL_CONNECTED) return fail("No Wi-Fi");
+  // a request abandoned by a cancel may still be running: give it a few seconds to end instead of failing at once
+  for (int i = 0; running && i < 90; i++) {
+    if (cancel && cancel(ctx)) return fail("Cancelled");
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
   if (running) return fail("Sign-in still busy");
+  uint32_t wait = legacy ? 0 : throttle.waitMs(millis());
+  if (wait) {
+    snprintf(err, errCap, "Sign-in paused, retry in %us", (unsigned)((wait + 999) / 1000));
+    return false;
+  }
+  if (!legacy) throttle.onSent(millis());
   if (!job.done) job.done = xSemaphoreCreateBinary();
   xSemaphoreTake(job.done, 0);
   snprintf(job.user, sizeof(job.user), "%s", cfg.aslUser);
   snprintf(job.pass, sizeof(job.pass), "%s", cfg.aslPass);
   snprintf(job.clientId, sizeof(job.clientId), "%s", cfg.clientId);
-  job.token[0] = job.err[0] = 0;
+  memset(job.token, 0, sizeof(job.token));
+  job.err[0] = 0;
   job.ok = false;
+  job.legacy = legacy;
   running = true;
   if (xTaskCreatePinnedToCore(taskEntry, "appauth", 12288, nullptr, 2, nullptr, 0) != pdPASS) {
     running = false;
     return fail("Out of memory");
   }
-  bool finished = xSemaphoreTake(job.done, pdMS_TO_TICKS(25000)) == pdTRUE;
+  bool finished = false;
+  for (int i = 0; i < 250 && !finished; i++) {  // up to 25 s, looking at the cancel every 0.1 s
+    finished = xSemaphoreTake(job.done, pdMS_TO_TICKS(100)) == pdTRUE;
+    if (!finished && cancel && cancel(ctx)) return fail("Cancelled");  // `running` stays set until the task ends
+  }
   if (!finished) return fail("Sign-in timed out");  // `running` stays set until the task ends, so no second request overlaps
   if (!job.ok) return fail(job.err[0] ? job.err : "Sign-in failed");
   snprintf(token, tokenCap, "%s", job.token);
   memset(job.token, 0, sizeof(job.token));
   return true;
+}
+
+bool fetchToken(const Config &cfg, char *token, size_t tokenCap, char *err, size_t errCap, CancelFn cancel, void *ctx)
+{
+  return fetch(false, cfg, token, tokenCap, err, errCap, cancel, ctx);
+}
+
+bool fetchLegacyToken(const Config &cfg, char *token, size_t tokenCap, char *err, size_t errCap, CancelFn cancel, void *ctx)
+{
+  return fetch(true, cfg, token, tokenCap, err, errCap, cancel, ctx);
 }
 
 }  // namespace appauth

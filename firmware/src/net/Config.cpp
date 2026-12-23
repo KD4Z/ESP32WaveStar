@@ -38,6 +38,7 @@ void fields(Config &c, Field *f, int &n)
   S("clientId", c.clientId, sizeof(c.clientId));
   S("iaxUser", c.iaxUser, sizeof(c.iaxUser));
   S("iaxSecret", c.iaxSecret, sizeof(c.iaxSecret), true);
+  B("legacyFallback", &c.legacyFallback);
   B("allowPlaintext", &c.allowPlaintext);
   S("hubHost", c.hubHost, sizeof(c.hubHost));
   S("defaultNode", c.defaultNode, sizeof(c.defaultNode));
@@ -228,7 +229,7 @@ bool Config::apply(const String &text, String &err)
   if (!validHost(next.hubHost) || !validHost(next.dirDomain) || !validHost(next.hostname)) { err = "host names may only contain letters, digits, '.', '-' and ':'"; return false; }
   if (next.aslUser[0] && !appauth::validUser(next.aslUser)) { err = "portal callsign may only contain letters and digits"; return false; }
   if (next.clientId[0] && !appauth::validUuid(next.clientId)) { err = "clientId must be a UUID"; return false; }
-  if (next.authMode == AUTH_WT && (!next.aslUser[0] || !next.aslPass[0])) { err = "Web Transceiver mode needs the AllStarLink portal callsign and password"; return false; }
+  if (next.authMode == AUTH_APP && (!next.aslUser[0] || !next.aslPass[0])) { err = "App Authentication mode needs the AllStarLink portal callsign and password"; return false; }
   if (next.updUrl[0] && !rel::validUrl(next.updUrl)) { err = "update URL must be an http:// or https:// address"; return false; }
   for (int i = 0; i < 6; i++)
     if (!sched::valid(next.ev[i])) { err = "schedule event " + String(i + 1) + " is not valid (on,HH:MM,c|r,node,minutes)"; return false; }

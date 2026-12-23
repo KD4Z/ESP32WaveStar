@@ -39,6 +39,7 @@ enum class Act : uint8_t {
   UpdCheck,  // Update tab: look for releases
   UpdInstall,  // Update tab: download and install the selected release
   UpdOlder, UpdNewer,  // Update tab: step the selection towards an older / newer release
+  UpdChannel,  // Update tab: Stable | Pre-Release (arg 0 / 1): which releases a check offers; checks again at once
 };
 
 struct Hit {
@@ -76,6 +77,7 @@ struct Model {
   Screen screen = Screen::Boot;
   uint8_t updPct = 0;         // Update: firmware upload progress, 0..100 (100 = written, restarting)
   bool restarting = false;    // Settings: Restart was tapped and the board is about to reboot
+  bool legacyAuth = false;     // connected through the legacy Web Transceiver login (the fallback): the display adds "-WT"
   bool wifiOpening = false;   // Settings: the Wi-Fi setup button was tapped and the portal is about to start
   int16_t ttX = 0, ttY = 0;   // TouchTest: where the next target is, and how far along we are
   uint8_t ttIndex = 0, ttTotal = 0;
@@ -96,6 +98,7 @@ struct Model {
   uint8_t micMode = 2, micTrim = 50;  // Mic tab: 0 top, 1 bottom, 2 sum, 3 difference; bottom trim 0..100 (50 = 0 dB)
   bool pttLatch = false;      // false: hold to talk, true: tap to toggle
   bool keyBeeps = true;
+  bool updPre = false;        // Update tab: the Pre-Release channel (GitHub pre-releases are offered)
   uint8_t updState = 0;       // Update tab: 0 not checked, 1 checking, 2 checked (updTags), 3 the check failed (updMsg)
   uint8_t updCount = 0, updSel = 0;  // Update tab: releases found (newest first) and the selected one
   char updTags[UPD_MAX][16] = {};    // their tags

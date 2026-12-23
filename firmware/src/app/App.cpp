@@ -58,7 +58,7 @@ void App::setup()
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // never wait for a USB reader: a full, unread CDC buffer would otherwise stall every print (and the loop)
   cfg_.load();
-  if (appauth::ensureClientId(cfg_)) cfg_.save();  // the installation id for Web Transceiver sign-in, made once
+  if (appauth::ensureClientId(cfg_)) cfg_.save();  // the installation id for App Authentication sign-in, made once
   initHardware();
   m_.screen = Screen::Boot;
   snprintf(m_.version, sizeof(m_.version), "%s", FW_VERSION);
@@ -104,6 +104,7 @@ void App::applyAudioConfig()
   audio_.setMicChannel(cfg_.micChannel);
   audio_.setMicTrim(cfg_.micTrim);
   m_.micMode = cfg_.micChannel;
+  m_.updPre = cfg_.updPre;
   m_.micTrim = cfg_.micTrim;
   audio_.jitter.configure(cfg_.jitterMin, cfg_.jitterMax);
   m_.volume = cfg_.volume;
@@ -279,6 +280,13 @@ bool App::updateCheck(String &reply)
   for (const rel::Release &r : updList_)
     if (rel::parseVer(r.tag.c_str()).ok && (!r.prerelease || cfg_.updPre) && rel::pickAsset(r)) cand.push_back(&r);
   std::sort(cand.begin(), cand.end(), [](const rel::Release *a, const rel::Release *b) { return rel::cmp(rel::parseVer(a->tag.c_str()), rel::parseVer(b->tag.c_str())) > 0; });
+  if (cand.empty() && !cfg_.updPre) {  // say why the list is empty when prereleases are the only ones there
+    for (const rel::Release &r : updList_)
+      if (r.prerelease && rel::parseVer(r.tag.c_str()).ok && rel::pickAsset(r)) {
+        snprintf(m_.updMsg, sizeof(m_.updMsg), "Only pre-releases: pick Pre-Release");
+        break;
+      }
+  }
   m_.updCount = (uint8_t)std::min<size_t>(cand.size(), ui::UPD_MAX);
   m_.updSel = 0;
   for (int i = 0; i < m_.updCount; i++) {
@@ -595,6 +603,7 @@ void App::syncModel(uint32_t now)
   m_.clip = clipAt_ && now - clipAt_ < 1500;
   m_.connectedSec = snap_.link == Link::Connected ? (now - snap_.connectedSinceMs) / 1000 : 0;
   m_.rttMs = snap_.rttMs;
+  m_.legacyAuth = snap_.legacyAuth;
   m_.linkCount = snap_.link == Link::Connected ? snap_.linkCount : -1;
   m_.wifiBars = (int8_t)wifiBars();
   m_.battPct = (int8_t)battery_.percent();
@@ -1062,6 +1071,20 @@ void App::onAction(const Hit &h, bool fromDrag)
       dirty_ = true;
       lastRender_ = 0;
       render(millis());  // "Checking..." first: the request blocks this task for a moment
+      String r;
+      updateCheck(r);
+      break;
+    }
+    case Act::UpdChannel: {  // Stable | Pre-Release: remember it and look again, since the list depends on it
+      bool pre = h.arg == 1;
+      if (pre == m_.updPre || m_.updState == 1) break;
+      cfg_.updPre = m_.updPre = pre;
+      cfgDirty_ = true;
+      m_.updState = 1;
+      m_.updMsg[0] = 0;
+      dirty_ = true;
+      lastRender_ = 0;
+      render(millis());
       String r;
       updateCheck(r);
       break;
@@ -1784,6 +1807,7 @@ String App::statusText()
   auto kv = [&](const char *k, const String &v) { o += String(k) + "=" + v + "\n"; };
   static const char *LINK[] = { "Ready", "Looking up", "Calling", "Signing in", "Connected", "Call failed" };
   kv("link", LINK[(int)s.link]);
+  if (s.legacyAuth) kv("auth", "legacy");
   kv("update", updMsg_);
   kv("node", s.node);
   kv("links", s.link == Link::Connected ? session_.linksText() : String());

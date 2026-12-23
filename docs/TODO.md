@@ -21,4 +21,4 @@
 
 ## Testing against real nodes
 
-- AllStar parrot nodes need no radio: node 2002 is the official parrot (echoes your audio back); node 55553 is an audio-level test parrot. Use them for first live interop checks (handshake, audio both ways, level), and fix `tools/mock_asl_hub.py` too if a live capture disagrees with it.
+- AllStar parrot nodes need no radio: look up the current parrot node numbers on allstarlink.org (one echoes your audio back, another is an audio-level test parrot). Use them for first live interop checks (handshake, audio both ways, level), and fix `tools/mock_asl_hub.py` too if a live capture disagrees with it.

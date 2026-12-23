@@ -108,6 +108,17 @@ All images are rendered by the same drawing code the board runs (`tools/ui_previ
 | ![failed](docs/screens/main_failed.png) | **Failed call.** The card names the reason ("Authentication failed"). |
 | ![toast](docs/screens/main_pressed_toast.png) | **Pressed key and a message.** Every control shows a pressed state; refusals appear as a toast at the bottom. |
 | ![settings](docs/screens/settings.png) | **Settings.** Speaker, microphone and brightness sliders, hold or latch talk mode, key beeps, Wi-Fi setup and restart. |
+| ![settings_levels](docs/screens/settings_levels.png) | **Settings: Levels.** Speaker, microphone and brightness sliders. |
+| ![settings_mic](docs/screens/settings_mic.png) | **Settings: Mic Mode.** Top, bottom, sum or difference (noise cancelling) microphone mixing, with a trim for the bottom microphone. |
+| ![settings_eq](docs/screens/settings_eq.png) | **Settings: TX Equalizer.** Five-band equalizer (200 Hz to 3.2 kHz, plus or minus 12 dB) for the transmit audio, with a Flat reset. |
+| ![settings_macros](docs/screens/settings_macros.png) | **Settings: Macros.** The saved DTMF strings (scrollable list); a long tap opens the editor. |
+| ![settings_macro_edit](docs/screens/settings_macro_edit.png) | **Macro editor.** The description and the DTMF digits, typed on the on-screen keypad. |
+| ![settings_toggles](docs/screens/settings_toggles.png) | **Settings: Toggles.** Talk button hold or latch, key beeps, screen saver time, lock screen during PTT, auto reconnect, and whether the macro list stays open. |
+| ![settings_scheduler](docs/screens/settings_scheduler.png) | **Settings: Scheduler.** Six timed events: connect to a node for a set time, or restart the board. Tap one to edit it. |
+| ![settings_scheduler_edit](docs/screens/settings_scheduler_edit.png) | **Scheduler event editor.** Hour and minute, connect or restart, duration and node, with an enable switch. |
+| ![settings_network](docs/screens/settings_network.png) | **Settings: Network.** Wi-Fi network, host name, IP address and build. |
+| ![settings_update](docs/screens/settings_update.png) | **Settings: Update.** Installed and available releases; a Stable | Pre-Release choice (Pre-Release also offers GitHub pre-releases), check for updates, install, or roll back. |
+| ![settings_about](docs/screens/settings_about.png) | **Settings: About.** What ESPWaveStar is, who wrote it, and where to find updates. |
 | ![wifiopen](docs/screens/settings_wifi_opening.png) | **Wi-Fi setup tapped.** The button turns teal and reads "Opening…" at once, because the portal takes a moment to start. |
 | ![wifi](docs/screens/wifi_setup.png) | **Wi-Fi setup.** The three steps for joining the board's own network and choosing yours. |
 | ![touch](docs/screens/touch_test.png) | **Touch test** (started from the web API, `touchtest`). A cross to tap in 31 places; used to measure the panel, see `docs/TOUCH.md`. |

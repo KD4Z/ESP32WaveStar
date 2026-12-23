@@ -25,7 +25,13 @@ void IaxSession::post(CmdType t, const char *arg)
 }
 
 void IaxSession::connect(const char *node) { post(CmdType::Connect, node); }
-void IaxSession::disconnect() { post(CmdType::Disconnect); }
+void IaxSession::disconnect()
+{
+  cancelGen_ = cancelGen_ + 1;
+  if (preCall_)  // the session task may be blocked for seconds in DNS or sign-in: do not wait for it to read the command
+    update([&](SessionSnapshot &n) { n.link = ui::Link::Idle; n.status[0] = 0; n.rx = false; n.legacyAuth = false; });
+  post(CmdType::Disconnect);
+}
 void IaxSession::key(bool keyed) { post(CmdType::Key, keyed ? "1" : "0"); }
 void IaxSession::dtmf(char digit) { char a[2] = { digit, 0 }; post(CmdType::Dtmf, a); }
 
@@ -90,24 +96,34 @@ void IaxSession::onState(iax::CallState s, const char *detail)
         n.connectedSinceMs = millis();
         n.status[0] = 0;
         wasConnected_ = true;
+        connectedAtMs_ = millis();
         break;
       case iax::CallState::Closing: break;
       case iax::CallState::Idle:
         n.rx = false;
         n.endKind = (uint8_t)client_->endKind();
         // a call that never came up is a failure; one that ended after it was up, or that we ended, is just over
-        if (userEnded_) { n.link = ui::Link::Idle; n.status[0] = 0; }
+        if (cfg_->authMode == Config::AUTH_APP && cfg_->legacyFallback &&
+            appauth::legacyFallbackWanted(userEnded_, usingLegacy_, client_->endKind() == iax::EndKind::Refused, detail)) {
+          // the node does not take App Authentication: the run loop places the legacy call once this one is closed
+          legacyPending_ = true;
+          n.link = ui::Link::Calling;
+          n.rx = false;
+          snprintf(n.status, sizeof(n.status), "Trying legacy login");
+        }
+        else if (userEnded_) { n.link = ui::Link::Idle; n.status[0] = 0; }
         else if (wasConnected_) { n.link = ui::Link::Idle; snprintf(n.status, sizeof(n.status), "%s", detail); }
         else if (!strcmp(detail, iax::REASON_REFUSED_AFTER_ACCEPT)) {
           // accepted, then hung up with no reason: the node's own checks said no (see docs/RESEARCH.md)
           n.link = ui::Link::Failed;
-          snprintf(n.status, sizeof(n.status), "%s", cfg_->authMode == Config::AUTH_WT ? "Node refused sign-in token" : "Node refused our node number/IP");
+          snprintf(n.status, sizeof(n.status), "%s", cfg_->authMode == Config::AUTH_APP ? "Node refused sign-in token" : "Node refused our node number/IP");
         }
         else { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", detail); }
         break;
     }
   });
   if (s == iax::CallState::Idle) {
+    if (usingLegacy_ && !wasConnectedLong_) legacyNode_[0] = 0;  // the legacy login did not hold: start with AppAuth next time
     audio_->setTx(false);
     audio_->jitter.reset();
     keyed_ = false;
@@ -156,6 +172,63 @@ void IaxSession::onDtmf(char digit)
 
 // ---- task -----------------------------------------------------------------------------------------------------------------
 
+// Places the IAX2 call to `node`: the App Authentication shape, or (legacy) the old Web Transceiver shape for nodes that do not
+// know AppAuth. Runs on the session task; leaves the session Failed when no call could be made.
+void IaxSession::placeCall(const char *node, bool legacy, uint32_t now)
+{
+  struct Clear { volatile bool &f; ~Clear() { f = false; } } clearPre{ preCall_ };
+  preCall_ = true;
+  usingLegacy_ = legacy;
+  wasConnected_ = false;
+  userEnded_ = false;
+  keyed_ = false;
+  audio_->jitter.reset();
+  auto fail = [&](const char *msg) {
+    if (cancelled()) return;  // the user already cancelled: the screen says Idle
+    addLog(msg);
+    update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", msg); });
+  };
+  update([&](SessionSnapshot &n) { n.legacyAuth = legacy; if (legacy) n.link = ui::Link::Calling; });
+  iax::CallParams p;
+  if (cfg_->authMode != Config::AUTH_APP) snprintf(p.called, sizeof(p.called), "%s", node);
+  if (cfg_->authMode == Config::AUTH_APP && legacy) {
+    // Legacy Web Transceiver login (retired by AllStarLink about 2027-06-03), for nodes that cannot take App Authentication:
+    // the 12 character token alone as the caller name, the shape this firmware used before ASL3 (called node, calling "0", no user).
+    char token[80], err[48] = "";
+    addLog("legacy sign-in to allstarlink.org");
+    if (!appauth::fetchLegacyToken(*cfg_, token, sizeof(token), err, sizeof(err), cancelledCb, this)) { fail(err); return; }
+    if (cancelled()) { memset(token, 0, sizeof(token)); return; }
+    snprintf(p.callingName, sizeof(p.callingName), "%s", token);
+    memset(token, 0, sizeof(token));
+    snprintf(p.called, sizeof(p.called), "%s", node);
+    snprintf(p.callingNumber, sizeof(p.callingNumber), "0");
+  } else if (cfg_->authMode == Config::AUTH_APP) {
+    // App Authentication (ASL002, replaces Web Transceiver): no node and no IAX user. A one-time token from the portal login goes
+    // in the caller name as TOKEN/CALLSIGN and the node checks it with allstarlink.org. The token is used up by this call.
+    char token[80], err[48] = "";
+    addLog("signing in to allstarlink.org");
+    if (!appauth::fetchToken(*cfg_, token, sizeof(token), err, sizeof(err), cancelledCb, this)) { fail(err); return; }
+    if (cancelled()) { memset(token, 0, sizeof(token)); return; }
+    bool named = appauth::makeCallingName(token, cfg_->aslUser, p.callingName, sizeof(p.callingName));
+    memset(token, 0, sizeof(token));
+    if (!named) { fail("Sign-in failed"); return; }
+    // ASL3's [allstar-public] context has only extension "s" and takes the TARGET node from the calling number
+    // (Set(NODENUM=${CALLERID(num)}) ... Rpt(${NODENUM},X)). So: no called number, the node as the calling number, and the
+    // public user (MD5, secret "allstar" unless changed) that routes into that context. Checked against ASL3 on 2026-12-19.
+    snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", node);
+    snprintf(p.username, sizeof(p.username), "allstar-public");
+    // the public default is "allstar"; only our own node (Station node) is assumed to have a changed [allstar-public] secret; it gets the IAX secret, all others the default
+    snprintf(p.secret, sizeof(p.secret), "%s", (cfg_->iaxSecret[0] && cfg_->node[0] && !strcmp(cfg_->node, node)) ? cfg_->iaxSecret : "allstar");
+  } else {
+    snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", cfg_->node);
+    snprintf(p.callingName, sizeof(p.callingName), "%s", cfg_->callsign);
+    snprintf(p.username, sizeof(p.username), "%s", cfg_->iaxUser);
+    snprintf(p.secret, sizeof(p.secret), "%s", cfg_->iaxSecret);
+    p.allowPlaintext = cfg_->allowPlaintext;
+  }
+  client_->call(p, now, (uint16_t)(esp_random() & 0x7FFF));
+}
+
 void IaxSession::handle(const Cmd &c, uint32_t now)
 {
   switch (c.type) {
@@ -168,6 +241,8 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
       userEnded_ = false;
       wasConnected_ = false;
       keyed_ = false;
+      myGen_ = cancelGen_;  // a cancel from here on abandons this attempt
+      preCall_ = true;
       audio_->jitter.configure(cfg_->jitterMin, cfg_->jitterMax);
       audio_->jitter.reset();
       xSemaphoreTake(mx_, portMAX_DELAY);
@@ -181,7 +256,10 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
       });
       Endpoint ep;
       char err[48] = "";
-      if (!directory::resolve(*cfg_, c.arg, ep, err, sizeof(err))) {
+      bool found = directory::resolve(*cfg_, c.arg, ep, err, sizeof(err), cancelledCb, this);
+      if (cancelled()) { preCall_ = false; break; }  // cancelled while looking up: disconnect() already showed Idle
+      if (!found) {
+        preCall_ = false;
         addLog(err);
         update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", err); });
         break;
@@ -192,46 +270,20 @@ void IaxSession::handle(const Cmd &c, uint32_t now)
       snprintf(line, sizeof(line), "calling %s at %s:%u", c.arg, a.toString().c_str(), ep.port);
       addLog(line);
       if (!udp_.open(ep.ip, ep.port, 4569)) {
+        preCall_ = false;
         update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "Network error"); });
         break;
       }
-      iax::CallParams p;
-      if (cfg_->authMode != Config::AUTH_WT) snprintf(p.called, sizeof(p.called), "%s", c.arg);
-      if (cfg_->authMode == Config::AUTH_WT) {
-        // Web Transceiver / App Authentication (ASL002): no node and no IAX user. A one-time token from the portal login goes
-        // in the caller name as TOKEN/CALLSIGN and the node checks it with allstarlink.org. The token is used up by this call.
-        char token[80], err[48] = "";
-        addLog("signing in to allstarlink.org");
-        if (!appauth::fetchToken(*cfg_, token, sizeof(token), err, sizeof(err))) {
-          addLog(err);
-          update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "%s", err); });
-          break;
-        }
-        bool named = appauth::makeCallingName(token, cfg_->aslUser, p.callingName, sizeof(p.callingName));
-        memset(token, 0, sizeof(token));
-        if (!named) {
-          update([&](SessionSnapshot &n) { n.link = ui::Link::Failed; snprintf(n.status, sizeof(n.status), "Sign-in failed"); });
-          break;
-        }
-        // ASL3's [allstar-public] context has only extension "s" and takes the TARGET node from the calling number
-        // (Set(NODENUM=${CALLERID(num)}) ... Rpt(${NODENUM},X)). So: no called number, the node as the calling number, and the
-        // public user (MD5, secret "allstar" unless changed) that routes into that context. Checked against ASL3 on 2026-12-19.
-        snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", c.arg);
-        snprintf(p.username, sizeof(p.username), "allstar-public");
-        // the public default is "allstar"; only our own node (Station node) is assumed to have a changed [allstar-public] secret; it gets the IAX secret, all others the default
-        snprintf(p.secret, sizeof(p.secret), "%s", (cfg_->iaxSecret[0] && cfg_->node[0] && !strcmp(cfg_->node, c.arg)) ? cfg_->iaxSecret : "allstar");
-      } else {
-        snprintf(p.callingNumber, sizeof(p.callingNumber), "%s", cfg_->node);
-        snprintf(p.callingName, sizeof(p.callingName), "%s", cfg_->callsign);
-        snprintf(p.username, sizeof(p.username), "%s", cfg_->iaxUser);
-        snprintf(p.secret, sizeof(p.secret), "%s", cfg_->iaxSecret);
-        p.allowPlaintext = cfg_->allowPlaintext;
-      }
-      client_->call(p, now, (uint16_t)(esp_random() & 0x7FFF));
+      snprintf(callNode_, sizeof(callNode_), "%s", c.arg);
+      usingLegacy_ = legacyPending_ = false;
+      wasConnectedLong_ = false;
+      // a node that needed the legacy login last time gets it first this time (no wasted AppAuth try)
+      placeCall(c.arg, cfg_->authMode == Config::AUTH_APP && cfg_->legacyFallback && !strcmp(legacyNode_, c.arg), now);
       break;
     }
     case CmdType::Disconnect:
       userEnded_ = true;
+      legacyPending_ = false;
       if (client_->state() == iax::CallState::Idle) {
         update([&](SessionSnapshot &n) { n.link = ui::Link::Idle; n.status[0] = 0; });
       } else {
@@ -262,6 +314,15 @@ void IaxSession::run()
     Cmd c;
     while (xQueueReceive(q_, &c, 0) == pdTRUE) handle(c, now);
     client_->service(now);
+    if (legacyPending_ && client_->state() == iax::CallState::Idle) {  // the AppAuth call was refused: now the legacy login
+      legacyPending_ = false;
+      addLog("node refused App login, trying legacy");
+      placeCall(callNode_, true, now);
+    }
+    if (usingLegacy_ && !wasConnectedLong_ && client_->connected() && now - connectedAtMs_ > 6000) {
+      wasConnectedLong_ = true;
+      snprintf(legacyNode_, sizeof(legacyNode_), "%s", callNode_);  // it held: remember that this node needs the legacy login
+    }
     if (keyed_ && client_->connected()) {
       while (audio_->txRing.pop(frame)) client_->sendVoice(frame, sizeof(frame), now);
       if (unkeyPending_ && (int32_t)(now - unkeyAtMs_) >= 0) {

@@ -309,8 +309,9 @@ int eqTop(bool p) { return p ? 206 : 76; }
 int eqH(bool p) { return p ? 280 : 56; }
 Rect eqBand(bool p, int i) { return p ? Rect{ eqCx(p, i) - 15, 172, 31, 340 } : Rect{ eqCx(p, i) - 40, 52, 80, 112 }; }
 Rect sUpdCheck(bool p) { return p ? Rect{ 16, 330, 140, 34 } : Rect{ 126, 126, 150, 32 }; }
-Rect sUpdOlder(bool p) { return p ? Rect{ 16, 284, 66, 32 } : Rect{ 440, 58, 40, 30 }; }
-Rect sUpdNewer(bool p) { return p ? Rect{ 90, 284, 66, 32 } : Rect{ 486, 58, 40, 30 }; }
+Rect sUpdOlder(bool p) { return p ? Rect{ 16, 284, 66, 32 } : Rect{ 520, 58, 40, 30 }; }
+Rect sUpdNewer(bool p) { return p ? Rect{ 90, 284, 66, 32 } : Rect{ 566, 58, 40, 30 }; }
+Rect sUpdChannel(bool p) { return p ? Rect{ 16, 416, 140, 30 } : Rect{ 350, 59, 146, 30 }; }  // Stable | Pre-Release
 Rect sUpdInstall(bool p) { return p ? Rect{ 16, 372, 140, 34 } : Rect{ 288, 126, 230, 32 }; }
 Rect sEqFlat(bool p) { return p ? Rect{ 16, 520, 140, 28 } : Rect{ 548, 120, 76, 30 }; }
 int eqValue(bool p, int y)
@@ -394,7 +395,7 @@ void Ui::render(Canvas &c, const Model &m)
   }
 }
 
-// One line describing an event: "07:30  Connect 29332  1 h"
+// One line describing an event: "07:30  Connect 1006  1 h"
 static void schedSummary(char *out, size_t cap, const SchedRow &e)
 {
   char d[16];
@@ -707,7 +708,7 @@ void Ui::renderMain(Canvas &c, const Model &m)
   Color lc = linkColor(m.link);
   bool pulse = busy && ((m.nowMs / 400) & 1);
   c.fillCircle(s.x + 17.0f, s.y + 56.0f - dy, 5.5f, lc, pulse ? 110 : 255);
-  c.text(s.x + 30, s.y + 47 - dy, linkText(m.link), FONT_BODYB, lc == DIM ? TEXT : lc);
+  c.text(s.x + 30, s.y + 47 - dy, m.link == Link::Connected && m.legacyAuth ? "Connected-WT" : linkText(m.link), FONT_BODYB, lc == DIM ? TEXT : lc);
 
   char buf[64];
   if (connected || busy || m.link == Link::Failed) snprintf(buf, sizeof(buf), "Node %s", m.node);
@@ -1258,6 +1259,15 @@ void Ui::renderSettings(Canvas &c, const Model &m)
         c.fillRoundRect(nw.x, nw.y, nw.w, nw.h, 10, canNew ? (isPressed(m, Act::UpdNewer) ? EDGE : CARD2) : CARD);
         c.text(nw.x + nw.w / 2, nw.y + 4, ">", FONT_BODYB, canNew ? TEXT : FAINT, Align::Center);
       }
+      {  // channel: Stable | Pre-Release (the second also offers GitHub pre-releases)
+        Rect ch = sUpdChannel(P);
+        c.fillRoundRect(ch.x, ch.y, ch.w, ch.h, 15, EDGE);
+        int on = m.updPre ? 1 : 0;
+        const int lw = 52, rw = ch.w - 4 - lw;  // Stable is the short segment
+        c.fillRoundRect(on ? ch.x + 2 + lw : ch.x + 2, ch.y + 2, on ? rw : lw, ch.h - 4, 13, on ? AMBER_D : TEAL_D);
+        c.text(ch.x + 2 + lw / 2, ch.y + 7, "Stable", FONT_SMALL, on ? DIM : TEXT, Align::Center);
+        c.text(ch.x + 2 + lw + rw / 2, ch.y + 7, "Pre-Release", FONT_SMALL, on ? TEXT : DIM, Align::Center);
+      }
       Rect ck = sUpdCheck(P), in = sUpdInstall(P);
       bool canInstall = have && rl != 0;
       c.fillRoundRect(ck.x, ck.y, ck.w, ck.h, 12, m.updState == 1 ? TEAL_D : (isPressed(m, Act::UpdCheck) ? EDGE : CARD2));
@@ -1450,6 +1460,7 @@ Hit Ui::hit(const Model &m, int x, int y)
         if (schRow(P, i).contains(x, y)) return { Act::SchedOpen, i };
       }
     } else if (m.tab == TAB_UPDATE) {
+      if (sUpdChannel(P).contains(x, y)) return { Act::UpdChannel, x >= sUpdChannel(P).x + 54 ? 1 : 0 };
       if (sUpdCheck(P).contains(x, y)) return { Act::UpdCheck, 0 };
       if (m.updState == 2 && m.updCount > 0 && m.updRel[m.updSel] != 0 && sUpdInstall(P).contains(x, y)) return { Act::UpdInstall, 0 };
       if (m.updState == 2 && m.updCount > 1) {

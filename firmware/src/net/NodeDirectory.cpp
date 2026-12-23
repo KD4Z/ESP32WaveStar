@@ -18,7 +18,7 @@ static bool hostToIp(const char *host, uint32_t &ip)
 }
 
 // One query to the configured DNS server; true if an answer of the right type came back.
-static bool query(const char *name, uint16_t qtype, char *txt, size_t txtCap, uint8_t ip4[4])
+static bool query(const char *name, uint16_t qtype, char *txt, size_t txtCap, uint8_t ip4[4], CancelFn cancel, void *ctx)
 {
   IPAddress server = WiFi.dnsIP(0);
   if (server == IPAddress(0, 0, 0, 0)) server = IPAddress(1, 1, 1, 1);
@@ -34,16 +34,19 @@ static bool query(const char *name, uint16_t qtype, char *txt, size_t txtCap, ui
   bool ok = false;
   for (int attempt = 0; attempt < 2 && qn && !ok; attempt++) {
     sendto(fd, q, qn, 0, (sockaddr *)&to, sizeof(to));
-    timeval tv = { 2, 0 };
+    timeval tv = { 0, 500000 };  // 4 x 0.5 s instead of one 2 s wait, so a cancel is noticed quickly
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    int n = recv(fd, r, sizeof(r), 0);
-    if (n > 0) ok = dns::parseResponse(r, n, id, qtype, txt, txtCap, ip4);
+    for (int slice = 0; slice < 4; slice++) {
+      if (cancel && cancel(ctx)) { close(fd); return false; }
+      int n = recv(fd, r, sizeof(r), 0);
+      if (n > 0) { ok = dns::parseResponse(r, n, id, qtype, txt, txtCap, ip4); break; }
+    }
   }
   close(fd);
   return ok;
 }
 
-bool resolve(const Config &cfg, const char *node, Endpoint &out, char *err, size_t errCap)
+bool resolve(const Config &cfg, const char *node, Endpoint &out, char *err, size_t errCap, CancelFn cancel, void *ctx)
 {
   if (cfg.hubHost[0]) {  // fixed server: host[:port]
     char host[48];
@@ -70,12 +73,12 @@ bool resolve(const Config &cfg, const char *node, Endpoint &out, char *err, size
   char txt[400] = "", ip[24];
   uint8_t a[4] = {};
   int port = 4569;
-  if (query(name, dns::TYPE_TXT, txt, sizeof(txt), a) && dns::parseAslTxt(txt, ip, sizeof(ip), port)) {
+  if (query(name, dns::TYPE_TXT, txt, sizeof(txt), a, cancel, ctx) && dns::parseAslTxt(txt, ip, sizeof(ip), port)) {
     out.ip = inet_addr(ip);
     out.port = (uint16_t)port;
     return true;
   }
-  if (query(name, dns::TYPE_A, nullptr, 0, a)) {  // the registry also publishes an A record
+  if (!(cancel && cancel(ctx)) && query(name, dns::TYPE_A, nullptr, 0, a, cancel, ctx)) {  // the registry also publishes an A record
     memcpy(&out.ip, a, 4);
     out.port = 4569;
     return true;

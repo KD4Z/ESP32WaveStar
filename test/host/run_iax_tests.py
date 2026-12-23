@@ -105,18 +105,18 @@ out = run(hub, '1999', '55555', '', '', 'remote_hangup')
 hub.stop()
 check('client reports the far end cause', 'CLI end Node busy' in out, out)
 
-# 8. Web Transceiver / App Authentication as ASL3's [allstar-public] expects it: user allstar-public (MD5, secret "allstar"),
+# 8. App Authentication (ASL002) as ASL3's [allstar-public] expects it: user allstar-public (MD5, secret "allstar"),
 #    NO called number (the dialplan has only extension "s"), the target node as the calling number, TOKEN/CALLSIGN as the name
-hub = scenario('web transceiver login: public user, token in the caller name, node in the calling number', secret='allstar', auth='md5')
-wt_name = 'ab' * 32 + '/KD4Z'
-os.environ['IAX_CALLING_NAME'] = wt_name
+hub = scenario('app authentication login: public user, token in the caller name, node in the calling number', secret='allstar', auth='md5')
+app_name = 'ab' * 32 + '/KD4Z'
+os.environ['IAX_CALLING_NAME'] = app_name
 out = run(hub, '', '1999', 'allstar-public', 'allstar', 'talk')
 del os.environ['IAX_CALLING_NAME']
 hub.stop()
 new = [d for n, d in hub.events if n == 'new']
 check('connects', 'CLI connected 1' in out, out)
 check('NEW has no called number, node as calling number, public user, whole token name',
-      len(new) == 1 and f'called= calling=1999 user=allstar-public name={wt_name} fmt=4' in new[0], new)
+      len(new) == 1 and f'called= calling=1999 user=allstar-public name={app_name} fmt=4' in new[0], new)
 
 # 9. accepted, then hung up with no cause: reported as a refusal, not as an ordinary remote hangup
 hub = scenario('accept then bare hangup', auth='none')

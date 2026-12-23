@@ -9,6 +9,8 @@ struct Endpoint {
 };
 
 namespace directory {
-// Blocks for up to a few seconds (DNS). On failure err says why, in words fit for the screen.
-bool resolve(const Config &cfg, const char *node, Endpoint &out, char *err, size_t errCap);
+// Polled while waiting: true = the user cancelled, give up now.
+typedef bool (*CancelFn)(void *ctx);
+// Blocks for up to a few seconds (DNS); `cancel` is checked about every half second. On failure err says why, in words fit for the screen.
+bool resolve(const Config &cfg, const char *node, Endpoint &out, char *err, size_t errCap, CancelFn cancel = nullptr, void *ctx = nullptr);
 }

@@ -16,6 +16,7 @@ struct SessionSnapshot {
   ui::Link link = ui::Link::Idle;
   char node[16] = "";
   char status[56] = "";
+  bool legacyAuth = false;  // this call used the legacy Web Transceiver login (the fallback)
   uint8_t endKind = 0;      // iax::EndKind of the last call that ended
   bool rx = false;
   uint32_t connectedSinceMs = 0;
@@ -41,7 +42,7 @@ class IaxSession : public iax::Events {
   SessionSnapshot snapshot();
   // Last log lines, newest last, for the web page.
   String logText();
-  // The hub's list of linked nodes from its "L" text frames, e.g. "T29931,T41170,R5674". Empty when not connected.
+  // The hub's list of linked nodes from its "L" text frames, e.g. "T1002,T1005,R1009". Empty when not connected.
   String linksText();
 
  private:
@@ -74,6 +75,17 @@ class IaxSession : public iax::Events {
   SessionSnapshot snap_;
   // session task state
   bool keyed_ = false, wasConnected_ = false, userEnded_ = false;
+  bool usingLegacy_ = false, legacyPending_ = false, wasConnectedLong_ = false;
+  uint32_t connectedAtMs_ = 0;  // this call is the legacy attempt / one is due once the failed call is Idle
+  char callNode_[16] = "", legacyNode_[16] = "";   // node of the current call; last node that needed the legacy login
+  void placeCall(const char *node, bool legacy, uint32_t now);
+  // Cancel: disconnect() runs on another task while this one may be stuck in DNS or the sign-in, so it bumps cancelGen_ and shows Idle
+  // itself; the stuck step notices (cancelled()) and gives up without touching the display.
+  volatile uint32_t cancelGen_ = 0;
+  uint32_t myGen_ = 0;
+  volatile bool preCall_ = false;  // Resolving / signing in: no IAX call exists yet
+  bool cancelled() const { return cancelGen_ != myGen_; }
+  static bool cancelledCb(void *self) { return ((IaxSession *)self)->cancelled(); }
   uint32_t unkeyAtMs_ = 0;
   bool unkeyPending_ = false;
   char log_[12][120] = {};

@@ -193,7 +193,7 @@ class Scanner {
   }
 };
 
-// {"node":"29931","callsign":"K5TEX","links":["41170",...],"names":{"41170":"N5XYZ",...}}
+// {"node":"1002","callsign":"N0CALL","links":["1005",...],"names":{"1005":"N0XYZ",...}}
 inline std::string toJson(const char *node, const Result &r)
 {
   std::string o = "{\"node\":\"";

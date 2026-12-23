@@ -339,7 +339,7 @@ static void testDns()
   // registry record variants
   CHECK(dns::parseAslTxt("\"NN=2000\" \"IP=1.2.3.4\"", ip, sizeof(ip), port) && port == 4569);
   CHECK(dns::parseAslTxt("NN=2000|RT=x|IP=10.0.0.1|PORT=4569|", ip, sizeof(ip), port) && std::string(ip) == "10.0.0.1");
-  CHECK(dns::parseAslTxt("NN=2002 IP=13.216.50.205 PT=4570", ip, sizeof(ip), port) && std::string(ip) == "13.216.50.205" && port == 4570);  // live record format
+  CHECK(dns::parseAslTxt("NN=1007 IP=192.0.2.50 PT=4570", ip, sizeof(ip), port) && std::string(ip) == "192.0.2.50" && port == 4570);  // live record format
   CHECK(!dns::parseAslTxt("NN=2000 RB=0", ip, sizeof(ip), port));
   CHECK(!dns::parseAslTxt("IP=999.1.1.1", ip, sizeof(ip), port));
 }
@@ -577,10 +577,42 @@ static void testAppAuth()
   CHECK(parseReply("{\"status\":true,\"auth-token\":\"abcd", tok, sizeof(tok)) == Reply::Malformed);
   CHECK(parseReply("<html>502</html>", tok, sizeof(tok)) == Reply::Malformed);
   CHECK(parseReply(("{\"status\":true,\"auth-token\":\"" + hex + "\"}").c_str(), tok, 10) == Reply::Malformed);
+  // legacy Web Transceiver login (fallback)
+  char lb[200];
+  CHECK(buildLegacyRequest(lb, sizeof(lb), "KD4Z", "p\"w") == strlen(lb) && std::string(lb) == "{\"username\":\"KD4Z\",\"password\":\"p\\\"w\"}");
+  CHECK(buildLegacyRequest(small, sizeof(small), "KD4Z", "this password does not fit") == 0);
+  CHECK(parseLegacyReply("{\"status\":\"OK\",\"auth\":1,\"token\":\"a1B2c3D4e5F6\"}", tok, sizeof(tok)) == Reply::Ok && std::string(tok) == "a1B2c3D4e5F6");
+  CHECK(parseLegacyReply("{\"status\":\"ERR\",\"auth\":0,\"token\":\"\",\"msg\":\"login failed\"}", tok, sizeof(tok)) == Reply::Refused && !tok[0]);
+  CHECK(parseLegacyReply("{\"status\":\"OK\",\"auth\":1,\"token\":\"\"}", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseLegacyReply("{\"status\":\"OK\",\"auth\":1,\"token\":\"ab/cd\"}", tok, sizeof(tok)) == Reply::Malformed);
+  CHECK(parseLegacyReply("<html>", tok, sizeof(tok)) == Reply::Malformed);
+  // when a failed call is retried with the legacy login
+  CHECK(legacyFallbackWanted(false, false, true, "Refused after accept") && legacyFallbackWanted(false, false, true, "Remote hung up") &&
+        legacyFallbackWanted(false, false, true, "Rejected"));
+  CHECK(!legacyFallbackWanted(true, false, true, "Remote hung up") && !legacyFallbackWanted(false, true, true, "Remote hung up") &&
+        !legacyFallbackWanted(false, false, false, "Remote hung up") && !legacyFallbackWanted(false, false, true, "Node busy") &&
+        !legacyFallbackWanted(false, false, true, "No response"));
   // caller name: TOKEN/CALLSIGN with the callsign in upper case
   char nm[96];
   CHECK(makeCallingName("abc123", "kd4z", nm, sizeof(nm)) && std::string(nm) == "abc123/KD4Z");
   CHECK(!makeCallingName(hex.c_str(), "kd4z", nm, 20) && !makeCallingName("", "kd4z", nm, sizeof(nm)));
+  // request pacing: 1.1 s gap, 429 back-off doubling to 5 minutes, reset by any other answer
+  Throttle th;
+  CHECK(th.waitMs(5) == 0);
+  th.onSent(1000);
+  CHECK(th.waitMs(1000) == 1100 && th.waitMs(1500) == 600 && th.waitMs(2100) == 0);
+  th.onRateLimited(2000);
+  CHECK(th.waitMs(2000) == 10000);
+  th.onRateLimited(12000);
+  CHECK(th.waitMs(12000) == 20000);
+  for (int i = 0; i < 10; i++) th.onRateLimited(0);
+  CHECK(th.waitMs(0) == 300000);
+  th.onAnswered();
+  th.onRateLimited(100);
+  CHECK(th.waitMs(100) == 10000);
+  Throttle w;  // survives the 32-bit millis wrap
+  w.onSent(0xFFFFFF00u);
+  CHECK(w.waitMs(0xFFFFFF00u) == 1100 && w.waitMs(0x00000600u) == 0);
 }
 
 static std::string favText(const fav::List &l)
@@ -621,21 +653,21 @@ static void testFavorites()
 
   // listing info fills blanks only, so what the user typed survives
   List f;
-  f.touch("49759");
-  CHECK(f.needsInfo("49759") && !f.needsInfo("1"));
+  f.touch("1001");
+  CHECK(f.needsInfo("1001") && !f.needsInfo("1"));
   fav::NodeInfo ni;
   snprintf(ni.callsign, sizeof(ni.callsign), "KD4Z");
   snprintf(ni.server, sizeof(ni.server), "KD4Z-QTH");
   snprintf(ni.desc, sizeof(ni.desc), "Home node");
   snprintf(ni.loc, sizeof(ni.loc), "Canton, GA");
-  CHECK(f.fillBlank("49759", ni) && !f.needsInfo("49759"));
+  CHECK(f.fillBlank("1001", ni) && !f.needsInfo("1001"));
   CHECK(!strcmp(f.at(0).label, "KD4Z") && !strcmp(f.at(0).server, "KD4Z-QTH") && !strcmp(f.at(0).loc, "Canton, GA"));
   snprintf(ni.callsign, sizeof(ni.callsign), "OTHER");
-  CHECK(!f.fillBlank("49759", ni) && !strcmp(f.at(0).label, "KD4Z"));
+  CHECK(!f.fillBlank("1001", ni) && !strcmp(f.at(0).label, "KD4Z"));
   CHECK(!f.fillBlank("12345", ni));
 
   // text form: round trip, bad input
-  CHECK(favText(f) == "49759\tKD4Z\t0\tKD4Z-QTH\tHome node\tCanton, GA\n");
+  CHECK(favText(f) == "1001\tKD4Z\t0\tKD4Z-QTH\tHome node\tCanton, GA\n");
   List r;
   CHECK(r.parse(favText(f).c_str()) == 0 && favText(r) == favText(f));
   List bad;
@@ -652,12 +684,12 @@ static void testFavorites()
   // the node listing reply
   fav::NodeInfo n;
   const char *reply =
-    "{\"stats\":{\"node\":\"decoy\",\"data\":[1,2]},\"node\":{\"Node_ID\":8483,\"User_ID\":\"2E1CJF\",\"name\":29931,"
-    "\"node_frequency\":\"ATL 927 HUB\",\"callsign\":\"K5TEX\\/HUB2\",\"server\":{\"Server_Name\":\"ATL927HUB2\","
-    "\"SiteName\":\"ATL 927 HUB 2\",\"Location\":\"- ATLANTA\"}}}";
+    "{\"stats\":{\"node\":\"decoy\",\"data\":[1,2]},\"node\":{\"Node_ID\":8483,\"User_ID\":\"N0CALL\",\"name\":1002,"
+    "\"node_frequency\":\"Test Hub\",\"callsign\":\"N0CALL\\/HUB2\",\"server\":{\"Server_Name\":\"TESTHUB2\","
+    "\"SiteName\":\"Test Hub 2\",\"Location\":\"- ANYTOWN\"}}}";
   CHECK(fav::parseNodeInfo(reply, n));
-  CHECK(!strcmp(n.callsign, "K5TEX/HUB2") && !strcmp(n.server, "ATL927HUB2"));
-  CHECK(!strcmp(n.desc, "ATL 927 HUB - ATL 927 HUB 2") && !strcmp(n.loc, "- ATLANTA"));
+  CHECK(!strcmp(n.callsign, "N0CALL/HUB2") && !strcmp(n.server, "TESTHUB2"));
+  CHECK(!strcmp(n.desc, "Test Hub - Test Hub 2") && !strcmp(n.loc, "- ANYTOWN"));
   CHECK(fav::parseNodeInfo("{\"node\":{\"Node_ID\":1,\"callsign\":\"KD4Z\",\"node_frequency\":\"\",\"server\":{\"Server_Name\":\"KD4Z-QTH \","
                            "\"SiteName\":\"900 AllStar \"}}", n));
   CHECK(!strcmp(n.callsign, "KD4Z") && !strcmp(n.server, "KD4Z-QTH") && !strcmp(n.desc, "900 AllStar") && !n.loc[0]);
@@ -691,10 +723,10 @@ static void testSaverUi()
 static void testSchedule()
 {
   sched::Event e;
-  CHECK(sched::parse("1,07:30,c,29332,60", e) && e.on && !e.restart && e.hour == 7 && e.minute == 30 && !strcmp(e.node, "29332") && e.durMin == 60);
+  CHECK(sched::parse("1,07:30,c,1006,60", e) && e.on && !e.restart && e.hour == 7 && e.minute == 30 && !strcmp(e.node, "1006") && e.durMin == 60);
   char buf[48];
   sched::format(e, buf, sizeof(buf));
-  CHECK(!strcmp(buf, "1,07:30,c,29332,60"));
+  CHECK(!strcmp(buf, "1,07:30,c,1006,60"));
   CHECK(sched::parse("", e) && !e.on && !e.node[0]);                       // an empty slot is valid and unused
   CHECK(sched::parse("0,23:59,r,,0", e) && e.restart && !e.on && !e.node[0]);  // a restart has no node
   const char *bad[] = { "1,24:00,c,1,0", "1,12:60,c,1,0", "1,12:00,x,1,0", "2,12:00,c,1,0", "1,12:00,c,12a,0", "1,12:00,c,123456789,0",
@@ -703,7 +735,7 @@ static void testSchedule()
 
   // due(): once per day-and-minute, only runnable events, two events in one minute come out one by one
   sched::Event ev[sched::MAX];
-  sched::parse("1,07:30,c,29332,60", ev[0]);
+  sched::parse("1,07:30,c,1006,60", ev[0]);
   sched::parse("1,07:30,r,,0", ev[1]);
   sched::parse("0,07:30,c,555,0", ev[2]);   // disabled
   sched::parse("1,08:00,c,,0", ev[3]);      // connect without a node: not runnable
@@ -747,11 +779,13 @@ static void testScheduleUi()
       u.tab = TAB_UPDATE;
       int cx = pt ? 80 : 200, cy = pt ? 345 : 140, ix = pt ? 80 : 400, iy = pt ? 390 : 140;
       CHECK(Ui::hit(u, cx, cy) == (Hit{ Act::UpdCheck, 0 }));
+      int sx = pt ? 20 : 354, sy = pt ? 430 : 73;  // Stable | Pre-Release: left half / right half
+      CHECK(Ui::hit(u, sx + 5, sy) == (Hit{ Act::UpdChannel, 0 }) && Ui::hit(u, sx + 110, sy) == (Hit{ Act::UpdChannel, 1 }));
       CHECK(Ui::hit(u, ix, iy).act == Act::None);  // nothing to install yet
       u.updState = 2; u.updCount = 3; u.updSel = 1;
       u.updRel[0] = 1; u.updRel[1] = 0; u.updRel[2] = -1;
       CHECK(Ui::hit(u, ix, iy).act == Act::None);  // the selected release is the running one
-      int ox = pt ? 40 : 460, oy = pt ? 300 : 70, nx = pt ? 120 : 505;
+      int ox = pt ? 40 : 540, oy = pt ? 300 : 70, nx = pt ? 120 : 586;
       CHECK(Ui::hit(u, ox, oy) == (Hit{ Act::UpdOlder, 0 }) && Ui::hit(u, nx, oy) == (Hit{ Act::UpdNewer, 0 }));
       u.updSel = 2;  // the oldest: nothing further back, and an older release installs (a roll back)
       CHECK(Ui::hit(u, ox, oy).act == Act::None && Ui::hit(u, nx, oy).act == Act::UpdNewer);
@@ -844,11 +878,11 @@ static void testMacros()
 {
   using macro::List;
   List l;
-  CHECK(l.parse("Repeater ID\t*1\nLink 29332\t*329332\n") == 0 && l.count() == 2);
-  CHECK(!strcmp(l.at(0).desc, "Repeater ID") && !strcmp(l.at(0).digits, "*1") && !strcmp(l.at(1).digits, "*329332"));
+  CHECK(l.parse("Repeater ID\t*1\nLink 1006\t*31006\n") == 0 && l.count() == 2);
+  CHECK(!strcmp(l.at(0).desc, "Repeater ID") && !strcmp(l.at(0).digits, "*1") && !strcmp(l.at(1).digits, "*31006"));
   char buf[600];
   l.serialize(buf, sizeof(buf));
-  CHECK(!strcmp(buf, "Repeater ID\t*1\nLink 29332\t*329332\n"));
+  CHECK(!strcmp(buf, "Repeater ID\t*1\nLink 1006\t*31006\n"));
   // digits: case folded, spaces and dashes dropped, anything else rejects the line; no digits rejects it; no description is fine
   CHECK(l.parse("a\t*a b-c#d\n") == 0 && !strcmp(l.at(0).digits, "*ABC#D"));
   CHECK(l.parse("x\t12E4\ny\t\nz\t99\n") == 2 && l.count() == 1 && !strcmp(l.at(0).desc, "z"));
@@ -956,7 +990,7 @@ static void testMacrosUi()
 // The node listing reply (a real one, trimmed of nothing) read in chunks of any size gives the same links and callsigns.
 static void testStatsScan()
 {
-  FILE *f = fopen("test/host/fixtures/stats_29332.json", "rb");
+  FILE *f = fopen("test/host/fixtures/stats_1006.json", "rb");
   CHECK(f != nullptr);
   if (!f) return;
   std::string body;
@@ -972,27 +1006,27 @@ static void testStatsScan()
     for (size_t i = 0; i < body.size(); i += chunk) sc.feed(body.data() + i, std::min(chunk, body.size() - i));
     sc.finish();
     CHECK(r.sawStats);
-    CHECK(!strcmp(r.callsign, "WL7LP"));
+    CHECK(!strcmp(r.callsign, "N0CALL2"));
     CHECK(r.nLinks == 18);
-    CHECK(r.links[0] == 129321 && r.links[4] == 27133);
+    CHECK(r.links[0] == 100001 && r.links[4] == 10001);
     CHECK(r.nNames == 13);  // the 5 entries that are only {"name": ...} have no callsign to keep
     bool found = false;
     for (int i = 0; i < r.nNames; i++)
-      if (r.names[i].node == 27133 && !strcmp(r.names[i].call, "N5ZUA")) found = true;
+      if (r.names[i].node == 10001 && !strcmp(r.names[i].call, "N0CALL")) found = true;
     CHECK(found);
-    std::string j = stats::toJson("29332", r);
+    std::string j = stats::toJson("1006", r);
     if (first.empty()) first = j;
     CHECK(j == first);
   }
-  CHECK(first.find("\"links\":[\"129321\"") != std::string::npos);
+  CHECK(first.find("\"links\":[\"100001\"") != std::string::npos);
   // a node that never reports has "stats":null: no links, but its own callsign is still there
   static stats::Result r2;
   r2 = stats::Result();
   stats::Scanner s2(r2);
-  const char *nul = "{\"stats\":null,\"node\":{\"Node_ID\":8483,\"name\":40894,\"callsign\":\"M0HOY\",\"server\":{\"callsign\":\"X\"}}}";
+  const char *nul = "{\"stats\":null,\"node\":{\"Node_ID\":8483,\"name\":1004,\"callsign\":\"N0CALL\",\"server\":{\"callsign\":\"X\"}}}";
   s2.feed(nul, strlen(nul));
   s2.finish();
-  CHECK(!r2.sawStats && r2.nLinks == 0 && !strcmp(r2.callsign, "M0HOY"));
+  CHECK(!r2.sawStats && r2.nLinks == 0 && !strcmp(r2.callsign, "N0CALL"));
   // numbers that are not nodes, mode letters in front, and absurd lengths
   static stats::Result r3;
   r3 = stats::Result();

@@ -10,13 +10,14 @@ struct Config {
   char node[12] = "";            // our AllStar node number: the calling number on every call
   char nodePassword[48] = "";    // password of that node on allstarlink.org (only for registration)
   // how a call is authenticated
-  uint8_t authMode = 0;          // 0 = standard IAX2 (own node, IAX user/secret), 1 = Web Transceiver / App Authentication (portal login, no node)
-  char aslUser[24] = "";         // WT mode: AllStarLink portal callsign (the website login, not the station callsign above)
-  char aslPass[65] = "";         // WT mode: AllStarLink website password
-  char clientId[40] = "";        // WT mode: UUIDv4 made once per installation (ASL002 `client-id`)
+  uint8_t authMode = 0;          // 0 = standard IAX2 (own node, IAX user/secret), 1 = App Authentication (ASL002; replaces Web Transceiver) (portal login, no node)
+  char aslUser[24] = "";         // App Authentication mode: AllStarLink portal callsign (the website login, not the station callsign above)
+  char aslPass[65] = "";         // App Authentication mode: AllStarLink website password
+  char clientId[40] = "";        // App Authentication mode: UUIDv4 made once per installation (ASL002 `client-id`)
   // how a call is made
   char iaxUser[32] = "radio";    // IAX user on the far node ("radio" is the usual public-node user)
   char iaxSecret[48] = "";       // its secret, blank when the node does not ask
+  bool legacyFallback = true;    // App Authentication: if the node refuses it, try the legacy Web Transceiver login (shown as Connected-WT)
   bool allowPlaintext = false;   // accept plaintext-only authentication (sends the secret unencrypted)
   char hubHost[48] = "";         // optional host[:port]: call this server for every node instead of looking the node up
   char defaultNode[12] = "";     // pre-filled for Redial
@@ -54,5 +55,5 @@ struct Config {
   bool apply(const String &text, String &err);
   String effectiveHostname() const;
   static bool validNode(const char *s);  // 1..8 digits
-  static constexpr uint8_t AUTH_NODE = 0, AUTH_WT = 1;
+  static constexpr uint8_t AUTH_NODE = 0, AUTH_APP = 1;
 };

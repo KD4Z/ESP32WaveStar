@@ -26,21 +26,29 @@ Both ways of using a node are covered by the same call: **node-to-node style** (
 secret) and **hub/iaxRpt style** (call a hub's extension with an IAX user and secret, then control it with DTMF). The only
 difference is the configuration (`iaxUser`, `iaxSecret`, `hubHost`).
 
-**Web Transceiver / App Authentication (ASL002)** **[built; worked on hardware against the live portal and node 40894 on 2026-12-18]**: with
+**App Authentication (ASL002; replaces the legacy Web Transceiver login, retired by AllStarLink on 2027-06-03)** **[built; worked on hardware against the live portal and a public ASL3 node on 2026-12-18]**: with
 `authMode=1` the device needs no node. Before each call, `net/AppAuth.cpp` POSTs `{"username","password","client-id"}` (portal callsign,
 website password, a UUIDv4 made once and kept in NVS) to `https://api.allstarlink.org/v1/appauth/request` and gets a one-use token
 (`auth-token`, SHA-256 hex, valid 1 day, 3 live per client-id/user, 1 request/s). The IAX2 `NEW` is shaped for ASL3's `[allstar-public]`
 context (read from the test node's `extensions.conf`, 2026-12-19): user `allstar-public`, MD5 secret `allstar` (for one node whose secret was changed, `iaxSecret` is sent only when the called node equals the Station node number), **no CALLED_NUMBER** (that context
 has only extension `s`; an empty or present called number gives "No such context/extension"), the **target node as CALLING_NUMBER** (the
 dialplan does `Rpt(${CALLERID(num)},X)`), CALLING_NAME = `TOKEN/CALLSIGN`. The node validates the token with
-`api.allstarlink.org/v1/appauth/validate`. Earlier builds sent no user, called = node, calling = `0`; that worked on node 40894 but is
-rejected by a stock ASL3 node (ACCEPT, then a bare HANGUP). **Unverified with a real token**: the test node reached the "bad token" branch
-with a dummy one. Not yet checked on hardware in this shape.
+`api.allstarlink.org/v1/appauth/validate`. Earlier builds sent no user, called = node, calling = `0`; that worked on a public node but is
+rejected by a stock ASL3 node (ACCEPT, then a bare HANGUP). Token requests are paced (`appauth::Throttle`: 1.1 s apart, back-off 10 s doubling to 5 min after an HTTP 429) to stay inside the API's 1/s per client-id limit. **Verified 2026-12-23 on build 1.1.118 against a local ASL3 test node (stock `[allstar-public]` ASL002 dialplan): a real token from the portal was accepted, the link came up (RTT 47 ms, voice received), and repeated connect/disconnect cycles and a rapid redial raised no 429** the test node reached the "bad token" branch
+
+
+**Legacy Web Transceiver fallback** **[built 2026-12-23, untested against a real ASL2 node]**: while AllStarLink still accepts the old login (to about 2027-06-03),
+a call the node refused (bare HANGUP, or a REJECT with no reason, before the call is up or within 5 s of ACCEPT) is retried once with the
+legacy token: `POST https://www.allstarlink.org/api/v2/auth-wt-legacy.php {"username","password"}` -> `{"status":"OK","auth":1,"token":"<12 chars>"}`.
+The legacy NEW is the pre-ASL3 shape: called = node, calling = `0`, no user, CALLING_NAME = the bare token (no `/CALLSIGN`: a longer name
+is read as the AppAuth form). The node number is remembered in RAM, so the next call to it goes straight to the legacy login once a legacy call
+has held for 6 s. Config `legacyFallback` (default on); the display shows "Connected-WT"; `/api/status` has `auth=legacy`. The shape is inferred
+from the ASL002 text and the older builds, not from an ASL2 dialplan: check it on the first real ASL2 node.
 
 **Why standard mode fails on LAN/NAT:** a call with no secret is checked by `app_rpt` after ACCEPT: the calling number must be a node in the
 ASL directory and its registered IP must equal the packet's source IP, else a bare HANGUP follows (node log: "Reported node N cannot be found",
 "Node N IP a does not match link IP b", "Trying to link to self?"). The firmware reports this as "Node refused our node number/IP"
-(WT mode: "Node refused sign-in token").
+(AppAuth mode: "Node refused sign-in token").
 
 
 Not in v1, by decision: inbound calls (needs port forwarding; the optional HTTP registration only makes the node number resolve
