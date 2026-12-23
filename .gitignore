@@ -5,3 +5,4 @@ firmware/secrets.h
 test/host/build/
 .vscode/
 firmware/src/app/BuildStamp.h
+SHIP.md
