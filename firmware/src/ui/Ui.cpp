@@ -1,5 +1,6 @@
 #include "Ui.h"
 #pragma GCC diagnostic ignored "-Wformat-truncation"  // text is cut to fit on purpose
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -209,8 +210,8 @@ Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
 Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
 Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };
-const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };  // portrait tabs are 50 px wide
+const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "Update", "About", "Test" };
+const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };  // portrait has no Test tab; portrait tabs are 50 px wide
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
@@ -297,6 +298,10 @@ Rect kbRect(int i)
 bool kbForDigits(char ch) { return (ch >= '0' && ch <= '9') || ch == '*' || ch == '#' || (ch >= 'a' && ch <= 'd') || ch == KB_BS; }
 // Toggles: one more row
 Rect sMacKeep(bool p) { return p ? Rect{ 8, 418, 156, 34 } : Rect{ 382, 128, 250, 34 }; }
+// Test tab (landscape): tone selector on the first row, the key button on the second
+Rect tTone() { return Rect{ 226, 54, 300, 28 }; }
+Rect tLevel() { return Rect{ 226, 88, 300, 28 }; }
+Rect tKey() { return Rect{ 120, 122, 250, 38 }; }
 // Mic: landscape, a four-way selector over the trim slider; portrait, four stacked buttons, then the trim slider
 Rect micOpt(bool p, int i) { return p ? Rect{ 14, 164 + i * 38, 144, 34 } : Rect{ 226 + i * 100, 58, 100, 28 }; }
 Rect micTrimRow(bool p) { return p ? Rect{ 8, 322, 156, 56 } : Rect{ 120, 92, 504, 34 }; }
@@ -1080,7 +1085,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
 
   // tabs
   if (!P) c.setClip(0, kRailTop - 2, 110, kRailH + 2);  // the rail scrolls: nothing may spill onto the title or the screen edge
-  for (int i = 0; i < TAB_COUNT; i++) {
+  for (int i = 0; i < (P ? TAB_COUNT - 1 : TAB_COUNT); i++) {
     Rect t = sTab(P, i, P ? 0 : m.tabScroll);
     bool sel = m.tab == i;
     c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
@@ -1298,6 +1303,38 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       c.text(fl.x + fl.w / 2, fl.y + 7, "Flat", FONT_BODY, DIM, Align::Center);
       break;
     }
+    case TAB_TEST: {  // Test: a steady tone through the transmit path at 0 dBm0, with PTT keyed
+      const bool ok = m.link == Link::Connected;
+      c.text(124, 60, "Tone", FONT_BODY, TEXT);
+      c.text(124, 94, "Level", FONT_BODY, TEXT);
+      for (int row = 0; row < 2; row++) {
+        const int cnt = row ? TEST_LEVELS : TEST_TONES, sel = row ? m.testLevel : m.testTone;
+        Rect t = row ? tLevel() : tTone();
+        const int sw_ = t.w / cnt;
+        c.fillRoundRect(t.x, t.y, t.w, t.h, 14, EDGE);
+        for (int i = 0; i < cnt; i++) {
+          Rect o = { t.x + i * sw_, t.y, sw_, t.h };
+          bool pr = isPressed(m, row ? Act::TestLevel : Act::TestTone) && m.pressed.arg == i;
+          if (sel == i) c.fillRoundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 12, TEAL_D);
+          else if (pr) c.fillRoundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 12, CARD2);
+          char b[16];
+          if (row) snprintf(b, sizeof(b), "%d dBm", (int)TEST_DB[i]);
+          else snprintf(b, sizeof(b), "%u", (unsigned)TEST_HZ[i]);
+          c.text(o.x + o.w / 2, o.y + 6, b, FONT_SMALL, sel == i ? TEXT : DIM, Align::Center);
+        }
+      }
+      c.text(532, 60, "Hz", FONT_SMALL, DIM);
+      Rect k = tKey();
+      c.fillRoundRect(k.x, k.y, k.w, k.h, 12, m.testOn ? RED : (!ok ? CARD : (isPressed(m, Act::TestPtt) ? EDGE : CARD2)));
+      c.text(k.x + k.w / 2, k.y + 9, m.testOn ? "Release PTT" : "Send tone (PTT)", FONT_BODY, ok || m.testOn ? TEXT : FAINT, Align::Center);
+      char s[40];
+      if (m.testOn) snprintf(s, sizeof(s), "Keyed: %u s left", (unsigned)m.testLeft);
+      else if (!ok) snprintf(s, sizeof(s), "Connect to a node first");
+      else snprintf(s, sizeof(s), "Tap to key");
+      c.text(394, 124, s, FONT_SMALL, m.testOn ? TEXT : DIM);
+      c.text(394, 142, "dBm0: 0 = top of the TX meter. 30 s limit", FONT_SMALL, FAINT);
+      break;
+    }
     case TAB_MACROS: renderMacTab(c, m); break;
     case TAB_SCHEDULE: renderSchedTab(c, m, cd); break;
     default: renderAbout(c, m, cd); break;
@@ -1406,7 +1443,7 @@ Hit Ui::hit(const Model &m, int x, int y)
     if (sBack(P).contains(x, y)) return { Act::Back, 0 };
     if (sRestart(P).contains(x, y)) return { Act::Restart, 0 };
     if (sWifi(P).contains(x, y)) return { Act::WifiSetup, 0 };
-    for (int i = 0; i < TAB_COUNT; i++) {
+    for (int i = 0; i < (P ? TAB_COUNT - 1 : TAB_COUNT); i++) {
       if (!P && (y < kRailTop || y >= kRailTop + kRailH)) break;  // outside the rail's window a scrolled tab is not there
       if (sTab(P, i, P ? 0 : m.tabScroll).contains(x, y)) return { Act::Tab, i };
     }
@@ -1428,6 +1465,10 @@ Hit Ui::hit(const Model &m, int x, int y)
       Rect r = micTrimRow(P);
       bool inTrack = P ? (y >= sTrackY(P, r) - 14 && y < sTrackY(P, r) + 14) : x >= sTrackX(P) - 14;
       if (r.contains(x, y) && inTrack) return { Act::MicTrim, sliderValue(x, sTrackX(P), sTrackW(P)) };
+    } else if (m.tab == TAB_TEST && !P) {
+      if (tTone().contains(x, y)) return { Act::TestTone, std::min(TEST_TONES - 1, (x - tTone().x) / (tTone().w / TEST_TONES)) };
+      if (tLevel().contains(x, y)) return { Act::TestLevel, std::min(TEST_LEVELS - 1, (x - tLevel().x) / (tLevel().w / TEST_LEVELS)) };
+      if (tKey().contains(x, y) && (m.testOn || m.link == Link::Connected)) return { Act::TestPtt, 0 };
     } else if (m.tab == TAB_MACROS) {
       if (macView(P).contains(x, y))
         for (int i = 0; i < macRows(m); i++)

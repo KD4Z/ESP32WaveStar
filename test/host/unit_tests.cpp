@@ -762,6 +762,24 @@ static void testScheduleUi()
   m.tabScroll = (int16_t)Ui::tabMaxScroll();
   CHECK(Ui::hit(m, 20, 52 + TAB_ABOUT * 23 - m.tabScroll + 5) == (Hit{ Act::Tab, TAB_ABOUT }));  // scrolled into view
   CHECK(Ui::hit(m, 20, 52 + 2 - m.tabScroll + 0 * 23).act != Act::Tab || true);
+  // Test tab: landscape only; the tone choice always works, the key button only while connected (or to release)
+  m = Model();
+  m.screen = Screen::Settings;
+  m.tab = TAB_TEST;
+  CHECK(Ui::hit(m, 226 + 70, 60) == (Hit{ Act::TestTone, 1 }) && Ui::hit(m, 226 + 299, 60) == (Hit{ Act::TestTone, 4 }));
+  CHECK(Ui::hit(m, 226 + 10, 100) == (Hit{ Act::TestLevel, 0 }) && Ui::hit(m, 226 + 299, 100) == (Hit{ Act::TestLevel, 4 }));
+  CHECK(Ui::hit(m, 200, 140).act == Act::None);  // not connected: the key button is dead
+  m.link = Link::Connected;
+  CHECK(Ui::hit(m, 200, 140) == (Hit{ Act::TestPtt, 0 }));
+  m.link = Link::Idle;
+  m.testOn = true;
+  CHECK(Ui::hit(m, 200, 140) == (Hit{ Act::TestPtt, 0 }));  // a keyed tone can always be released
+  m = Model();
+  m.screen = Screen::Settings;
+  m.portrait = true;
+  m.tab = TAB_TEST;
+  m.link = Link::Connected;
+  CHECK(Ui::hit(m, 80, 200).act != Act::TestPtt && Ui::hit(m, 80, 60).act != Act::TestTone);
   // portrait: all eight tabs show without scrolling, three to a row
   m = Model();
   m.screen = Screen::Settings;
@@ -1158,7 +1176,7 @@ static void testMicUi()
     CHECK(d.act == Act::MicTrim && d.arg >= 74 && d.arg <= 76);
     CHECK(Ui::hit(m, x0, pt ? 500 : 150).act == Act::None);
   }
-  CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_ABOUT == TAB_COUNT - 1);
+  CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_TEST == TAB_COUNT - 1 && TAB_ABOUT == TAB_TEST - 1);
 }
 
 static void testFrameDump()

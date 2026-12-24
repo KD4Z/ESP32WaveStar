@@ -74,6 +74,7 @@ void AudioEngine::run()
   float toneP1 = 0, toneP2 = 0;
   float toneF1 = 0, toneF2 = 0, toneAmp = 0;  // the beep being played: owned by this task
   int toneLeft = 0;
+  float testPh = 0;  // Test tab sine phase
 
   // prime the DAC so the first write does not underrun
   memset(out48, 0, sizeof(out48));
@@ -97,18 +98,35 @@ void AudioEngine::run()
         dec.reset();
         eq_.reset();
         dcX = dcY = 0;
+        testPh = 0;
       }
-      const int ch = micChannel_;
-      const float bottomGain = micTrimGain_;
-      for (int i = 0; i < FRAME48; i++) {
-        float x = dsp::micMix(ch, in48[2 * i], in48[2 * i + 1], bottomGain);
-        dcY = x - dcX + 0.995f * dcY;  // DC blocker
-        dcX = x;
-        mono48[i] = dsp::clip16(dcY);
+      const int testHz = testHz_;
+      const bool testing = keyed && testHz > 0;
+      int n = FRAME8;
+      if (testing) {
+        // Test tab: a steady sine straight into the ulaw encoder. 0 dBm0 (G.711) is 3.17 dB below the ulaw maximum of
+        // 32124, i.e. a peak of 22300: -6.3 dBFS RMS, which is the top of the TX level meter. The Test tab scales it down.
+        const float w = 2 * (float)M_PI * testHz / 8000.0f;
+        const float amp = 22300.0f * powf(10.0f, testDb_ / 20.0f);
+        for (int i = 0; i < FRAME8; i++) {
+          mic8[i] = (int16_t)lroundf(amp * sinf(testPh));
+          testPh += w;
+          if (testPh > 6.2831853f) testPh -= 6.2831853f;
+        }
+      } else {
+        const int ch = micChannel_;
+        const float bottomGain = micTrimGain_;
+        for (int i = 0; i < FRAME48; i++) {
+          float x = dsp::micMix(ch, in48[2 * i], in48[2 * i + 1], bottomGain);
+          dcY = x - dcX + 0.995f * dcY;  // DC blocker
+          dcX = x;
+          mono48[i] = dsp::clip16(dcY);
+        }
+        n = (int)dec.process(mono48, FRAME48, dec8);
       }
-      int n = (int)dec.process(mono48, FRAME48, dec8);
       if (n == FRAME8) {
-        if (micMuted_) memset(mic8, 0, sizeof(mic8));  // a brief mute: the carrier stays up, the audio is silence
+        if (testing) {
+        } else if (micMuted_) memset(mic8, 0, sizeof(mic8));  // a brief mute: the carrier stays up, the audio is silence
         else {
           for (int i = 0; i < FRAME8; i++) mic8[i] = (int16_t)constrain((int)(dec8[i] * micDigital_), -32768, 32767);
           eq_.refresh();

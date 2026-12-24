@@ -77,6 +77,7 @@ int main(int argc, char **argv)
   shot("settings", m);
   for (int pt = 0; pt < 2; pt++) {
     for (int tab = 0; tab < TAB_COUNT; tab++) {
+      if (pt && tab == TAB_TEST) continue;  // landscape only
       m = base; m.portrait = pt; m.screen = Screen::Settings; m.tab = tab; m.pttLatch = true; m.pttLock = true;
       if (!pt && tab >= 5) m.tabScroll = (int16_t)Ui::tabMaxScroll();  // the rail starts at the top: scroll it so the open tab shows
       if (tab == TAB_MACROS) {
@@ -87,6 +88,7 @@ int main(int argc, char **argv)
       }
       m.macKeep = true;
       if (tab == TAB_UPDATE) { m.updPre = true; m.updState = 2; m.updCount = 5; m.updSel = (pt ? 0 : 3); const char *tg[5] = { "v1.1.108", "v1.1.107", "v1.1.106", "v1.1.105", "v1.1.104" }; for (int k = 0; k < 5; k++) { snprintf(m.updTags[k], sizeof(m.updTags[k]), "%s", tg[k]); m.updRel[k] = (int8_t)(k < 2 ? 1 : (k == 2 ? 0 : -1)); } snprintf(m.buildNum, sizeof(m.buildNum), "1.1.106"); }
+      if (tab == TAB_TEST) { m.link = Link::Connected; m.testTone = 2; }
       if (tab == TAB_MIC) { m.micMode = 3; m.micTrim = 58; }
       if (tab == TAB_SCHEDULE) {
         m.sched[0] = { true, false, 7, 30, "1006", 60 };

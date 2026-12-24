@@ -32,6 +32,7 @@ class AudioEngine {
   void setMicChannel(int ch) { micChannel_ = ch; }  // dsp::MicMode: 0 = top, 1 = bottom, 2 = sum, 3 = difference (bottom inverted)
   void setMicTrim(int setting) { micTrimGain_ = dsp::micTrimGain(setting); }  // gain on the bottom mic, 0..100 (50 = 0 dB, +/-6 dB)
   void setSpeakerWanted(bool on) { speakerWanted_ = on; }  // amplifier on while linked or the screen is awake
+  void setTestTone(int hz, float dbm0 = 0) { testDb_ = dbm0; testHz_ = hz; }  // hz > 0: the transmit path sends this sine at dbm0 instead of the microphone (while keyed)
   void setLoopback(bool on) { loopback_ = on; }            // bring-up: mic straight to the speaker (can howl)
   bool loopback() const { return loopback_; }
 
@@ -65,6 +66,8 @@ class AudioEngine {
   volatile float micTrimGain_ = 1.0f;
   volatile int volume_ = 60, micChannel_ = 2, rxLevel_ = 0, txLevel_ = 0, txPeak_ = 0;
   volatile bool txClip_ = false;
+  volatile int testHz_ = 0;
+  volatile float testDb_ = 0;
   volatile uint32_t txDropped_ = 0, lateLoops_ = 0;
   // key-beep requests: the UI thread posts one (the latest wins), the audio task takes it once per frame and then owns all
   // playback state itself. The spinlock covers the whole request, so a frame never sees half of one.

@@ -360,6 +360,12 @@ void App::loop()
     mictestUntil_ = 0;
     if (!tx_) audio_.setTx(false);
   }
+  // Test tab: the tone is keyed only while the tab is showing, and for at most ui::TEST_MAX_S seconds
+  if (testOn_ && (m_.screen != Screen::Settings || m_.tab != ui::TAB_TEST || m_.portrait)) stopTx();
+  else if (testOn_ && (int32_t)(now - testStartMs_) >= ui::TEST_MAX_S * 1000) {
+    stopTx();
+    toast("Test tone: released after 30 s");
+  }
   // transmit time-out timer
   if (tx_ && cfg_.txTimeoutS && (int32_t)(now - txStartMs_) > (int32_t)(cfg_.txTimeoutS * 1000UL)) {
     stopTx();
@@ -588,6 +594,8 @@ void App::syncModel(uint32_t now)
   snprintf(m_.lastNode, sizeof(m_.lastNode), "%s", lastNode_);
   m_.rx = snap_.rx;
   m_.tx = tx_;
+  m_.testOn = testOn_;
+  m_.testLeft = testOn_ ? (uint8_t)constrain(ui::TEST_MAX_S - (int)((now - testStartMs_) / 1000), 0, ui::TEST_MAX_S) : 0;
   m_.muted = muted_;
   m_.level = (uint8_t)(tx_ ? audio_.txLevel() : audio_.rxLevel());
   if (tx_) {
@@ -928,6 +936,25 @@ void App::onAction(const Hit &h, bool fromDrag)
     case Act::Field: break;  // only a long press does anything (see handleTouch)
     case Act::Connect: onConnectPressed(); break;
     case Act::Ptt: pttDown(); break;
+    case Act::TestTone:
+      m_.testTone = (uint8_t)constrain(h.arg, 0, ui::TEST_TONES - 1);
+      if (testOn_) audio_.setTestTone(ui::TEST_HZ[m_.testTone], ui::TEST_DB[m_.testLevel]);
+      break;
+    case Act::TestLevel:
+      m_.testLevel = (uint8_t)constrain(h.arg, 0, ui::TEST_LEVELS - 1);
+      if (testOn_) audio_.setTestTone(ui::TEST_HZ[m_.testTone], ui::TEST_DB[m_.testLevel]);
+      break;
+    case Act::TestPtt:
+      if (testOn_) stopTx();
+      else if (m_.link != Link::Connected) toast("Connect to a node first");
+      else if (tx_) toast("Already transmitting");
+      else {
+        audio_.setTestTone(ui::TEST_HZ[m_.testTone], ui::TEST_DB[m_.testLevel]);
+        testOn_ = true;
+        testStartMs_ = millis();
+        startTx();
+      }
+      break;
     case Act::Mute: toggleMute(); break;
     case Act::Status: showSignalAndBattery(); break;
     case Act::OpenSettings: m_.screen = Screen::Settings; m_.tab = 0; break;
@@ -1404,6 +1431,10 @@ void App::stopTx()
 {
   if (!tx_) return;
   tx_ = false;
+  if (testOn_) {
+    testOn_ = false;
+    audio_.setTestTone(0);
+  }
   if (autoLocked_) {
     autoLocked_ = false;
     setLocked(false);

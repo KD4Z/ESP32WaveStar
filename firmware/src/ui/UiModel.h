@@ -40,6 +40,9 @@ enum class Act : uint8_t {
   UpdInstall,  // Update tab: download and install the selected release
   UpdOlder, UpdNewer,  // Update tab: step the selection towards an older / newer release
   UpdChannel,  // Update tab: Stable | Pre-Release (arg 0 / 1): which releases a check offers; checks again at once
+  TestTone,    // Test tab: the tone frequency (arg 0..2 = 500, 1000, 2500 Hz)
+  TestLevel,   // Test tab: the tone level (arg 0..4 = TEST_DB)
+  TestPtt,     // Test tab: key the transmitter with the tone / release it (a toggle)
 };
 
 struct Hit {
@@ -48,9 +51,14 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 9;
+constexpr int TAB_COUNT = 10;  // the last, Test, is landscape-only: the portrait tab grid has no room for a tenth
 // Settings tabs, in the order of the rail
-constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_UPDATE = 7, TAB_ABOUT = 8;  // TAB_AUDIO is the TX equaliser
+constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_UPDATE = 7, TAB_ABOUT = 8, TAB_TEST = 9;  // TAB_AUDIO is the TX equaliser
+constexpr int TEST_TONES = 5;
+constexpr uint16_t TEST_HZ[TEST_TONES] = { 500, 1000, 1500, 2000, 2500 };  // Test tab tone choices
+constexpr int TEST_LEVELS = 5;
+constexpr int8_t TEST_DB[TEST_LEVELS] = { -30, -25, -10, -5, 0 };  // Test tab levels, dBm0
+constexpr int TEST_MAX_S = 30;                                 // the tone releases PTT after this long
 constexpr int UPD_MAX = 5;  // releases offered on the Update tab: the newest and the four before it (keeps the memory use small)
 constexpr int SCHED_MAX = 6;  // = sched::MAX (checked in the app)
 // stay lengths the editor steps through, in minutes; 0 = unlimited
@@ -105,6 +113,10 @@ struct Model {
   int8_t updRel[UPD_MAX] = {};       // each against the running build: -1 older, 0 the same, 1 newer
   char updMsg[56] = "";       // Update tab: why a check or an install failed
   uint8_t tab = 0;            // Settings: one of the TAB_ constants
+  uint8_t testTone = 1;       // Test tab: index into TEST_HZ
+  uint8_t testLevel = 2;      // Test tab: index into TEST_DB
+  bool testOn = false;        // Test tab: the tone is keyed
+  uint8_t testLeft = 0;       // Test tab: seconds until the time-out releases PTT
   uint8_t eq[5] = { 50, 50, 50, 50, 50 };  // transmit equaliser sliders
   char ssid[33] = "";         // Wi-Fi network we are on
   bool locked = false;        // screen lock: every touch but the lock button is ignored

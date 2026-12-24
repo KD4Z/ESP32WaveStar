@@ -161,7 +161,8 @@ class App : public web::Api {
   bool bsClearDone_ = false;
   // call state
   bool muted_ = false, tx_ = false, autoLocked_ = false, lockKeep_ = false, pttFromButton_ = false, displayOn_ = true, dimmed_ = false, saver_ = false, saverLit_ = false, ntpStarted_ = false, cfgDirty_ = false;
-  uint32_t txStartMs_ = 0, mictestUntil_ = 0;
+  uint32_t txStartMs_ = 0, mictestUntil_ = 0, testStartMs_ = 0;
+  bool testOn_ = false;  // Test tab: the tone is keyed
   int peakHold_ = 0; uint32_t peakAt_ = 0, clipAt_ = 0;  // TX meter peak hold and clip lamp
   ui::Link prevLink_ = ui::Link::Idle;
   SessionSnapshot snap_;
