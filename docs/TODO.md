@@ -18,6 +18,7 @@
 - [x] **Touch near the right and bottom edges** was dead (the controller reports 0 there): fixed with a map in `hw/TouchMap.h`, see
   `docs/TOUCH.md`. The Wi-Fi setup button now turns teal ("Opening...") before the portal starts.
 - [ ] Fix found while testing: none open.
+- [ ] **Remove the IAX frame dump from the device log when it is no longer needed.** Added 2026-12-24 to debug the legacy (Web Transceiver) fallback against a real ASL2 node (`describeFrame`/`frameLoggable` in `iax/Iax2Proto.h`, called from `Iax2Client::sendFull`/`handleFull`). Once the fallback is verified, drop the two calls (or put them behind a config flag) and consider shrinking the log ring (`IaxSession::LOG_LINES`, now 40) back.
 
 ## Testing against real nodes
 
