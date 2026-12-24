@@ -265,7 +265,7 @@ bool App::updateCheck(String &reply)
 {
   String err;
   m_.updMsg[0] = 0;
-  if (!updater::fetch(cfg_.updUrl, updList_, err)) {
+  if (!updater::fetch(cfg_.updListUrl(), updList_, err)) {
     reply = err;
     m_.updState = 3;
     snprintf(m_.updMsg, sizeof(m_.updMsg), "%s", err.c_str());
@@ -1800,7 +1800,7 @@ bool App::command(const String &name, const String &arg, String &reply)
     const rel::Asset *sa = rel::pickSum(*r, *a);
     if (sa) {
       String txt, e2;
-      std::string sumUrl = rel::rebaseUrl(cfg_.updUrl, sa->url);
+      std::string sumUrl = rel::rebaseUrl(cfg_.updListUrl(), sa->url);
       if (!updater::fetchText(sumUrl.c_str(), txt, 300, e2)) { reply = "checksum file: " + e2; return false; }
       if (!rel::parseSha256(txt.c_str(), txt.length(), updSum_)) { reply = "the checksum file is not a SHA-256 sum"; return false; }
       updHaveSum_ = true;
@@ -1809,7 +1809,7 @@ bool App::command(const String &name, const String &arg, String &reply)
       return false;
     }
     updWant_ = r->tag.c_str();
-    updUrl_ = rel::rebaseUrl(cfg_.updUrl, a->url).c_str();
+    updUrl_ = rel::rebaseUrl(cfg_.updListUrl(), a->url).c_str();
     updSize_ = a->size;
     updMsg_ = "downloading " + updWant_;
     updPending_ = true;
