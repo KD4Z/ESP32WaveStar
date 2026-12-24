@@ -85,6 +85,7 @@ bool Iax2Client::sendFull(uint8_t type, uint32_t sub, const uint8_t *payload, si
   h.subclass = sub;
   writeFull(pkt, h);
   if (n) memcpy(pkt + FULL_HDR, payload, n);
+  if (frameLoggable(type, sub)) { char d[120]; describeFrame("tx", type, sub, payload, n, d, sizeof(d)); log(d); }
   if (seq) {
     oseq_++;
     if (tracked) enqueue(pkt, FULL_HDR + n, h.oseq, now);
@@ -222,6 +223,7 @@ void Iax2Client::handleFull(const uint8_t *p, size_t n, uint32_t now)
   if (h.dcall != callNo_) return;
   const uint8_t *pl = p + FULL_HDR;
   size_t plen = n - FULL_HDR;
+  if (frameLoggable(h.type, h.subclass)) { char d[120]; describeFrame("rx", h.type, h.subclass, pl, plen, d, sizeof(d)); log(d); }
   bool isToken = h.type == FT_IAX && h.subclass == CMD_CALLTOKEN;
   if (!isToken) {
     if (remoteCall_ == 0) remoteCall_ = h.scall;

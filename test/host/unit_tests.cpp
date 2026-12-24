@@ -1161,6 +1161,36 @@ static void testMicUi()
   CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_ABOUT == TAB_COUNT - 1);
 }
 
+static void testFrameDump()
+{
+  using namespace iax;
+  uint8_t ie[160];
+  IeWriter w(ie, sizeof(ie));
+  w.u16(IE_VERSION, 2);
+  w.str(IE_CALLED_NUMBER, "1001");
+  w.str(IE_CALLING_NAME, "0123456789abcdef0123456789abcdef/KD4Z");
+  w.str(IE_USERNAME, "allstar-public");
+  w.str(IE_PASSWORD, "hunter2");
+  char out[160];
+  describeFrame("tx", FT_IAX, CMD_NEW, ie, w.size(), out, sizeof(out));
+  CHECK(strstr(out, "tx NEW") == out);
+  CHECK(strstr(out, "called=1001") && strstr(out, "user=allstar-public") && strstr(out, "ver=2"));
+  CHECK(strstr(out, "name=0123./KD4Z"));
+  CHECK(!strstr(out, "hunter2") && !strstr(out, "456789"));
+  IeWriter h(ie, sizeof(ie));
+  h.str(IE_CALLING_NAME, "abcdefghijkl");  // a bare legacy token
+  describeFrame("tx", FT_IAX, CMD_NEW, ie, h.size(), out, sizeof(out));
+  CHECK(strstr(out, "name=abcd.") && !strstr(out, "efgh"));
+  IeWriter c(ie, sizeof(ie));
+  c.str(IE_CAUSE, "No authority found");
+  c.u8(IE_CAUSECODE, 21);
+  describeFrame("rx", FT_IAX, CMD_REJECT, ie, c.size(), out, sizeof(out));
+  CHECK(!strcmp(out, "rx REJECT cause=No authority found code=21"));
+  CHECK(frameLoggable(FT_IAX, CMD_HANGUP) && !frameLoggable(FT_IAX, CMD_ACK) && !frameLoggable(FT_IAX, CMD_PING) && !frameLoggable(FT_VOICE, 4));
+  describeFrame("rx", FT_IAX, CMD_HANGUP, nullptr, 0, out, 12);  // a short buffer must not overrun
+  CHECK(strlen(out) < 12);
+}
+
 static void testRelease()
 {
   using namespace rel;
@@ -1245,6 +1275,7 @@ int main()
   testProto();
   testDns();
   testAppAuth();
+  testFrameDump();
   testStatsScan();
   testRing();
   testOrientation();

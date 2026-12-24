@@ -1807,7 +1807,9 @@ String App::statusText()
   auto kv = [&](const char *k, const String &v) { o += String(k) + "=" + v + "\n"; };
   static const char *LINK[] = { "Ready", "Looking up", "Calling", "Signing in", "Connected", "Call failed" };
   kv("link", LINK[(int)s.link]);
-  if (s.legacyAuth) kv("auth", "legacy");
+  // which login this call used: app (AppAuth), legacy (Web Transceiver), iax (plain IAX2 user/secret); empty when no call
+  bool inCall = s.link == Link::Calling || s.link == Link::Authenticating || s.link == Link::Connected;
+  kv("auth", !inCall ? "" : s.legacyAuth ? "legacy" : cfg_.authMode == Config::AUTH_APP ? "app" : "iax");
   kv("update", updMsg_);
   kv("node", s.node);
   kv("links", s.link == Link::Connected ? session_.linksText() : String());

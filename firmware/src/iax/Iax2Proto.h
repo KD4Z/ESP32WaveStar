@@ -2,6 +2,7 @@
 // IAX2 wire format (RFC 5456): frame headers, information elements, constants. No I/O and no Arduino here.
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace iax {
@@ -180,6 +181,86 @@ inline bool parseIes(const uint8_t *p, size_t n, IeSet &s)
     i += 2 + len;
   }
   return i == n;
+}
+
+// One-line text for the device log of a signalling frame ("tx NEW ver=2 called=29933 name=ab12..../KD4Z"): what we sent and
+// what the node answered, so a refusal can be read without the node's logs. Secrets are never printed: PASSWORD and
+// MD5_RESULT are left out, and the part of CALLING_NAME before a '/' (the App Authentication token) is cut to 4 characters.
+inline const char *frameName(uint8_t type, uint32_t sub)
+{
+  if (type == FT_IAX) {
+    switch (sub) {
+      case CMD_NEW: return "NEW"; case CMD_PING: return "PING"; case CMD_PONG: return "PONG"; case CMD_ACK: return "ACK";
+      case CMD_HANGUP: return "HANGUP"; case CMD_REJECT: return "REJECT"; case CMD_ACCEPT: return "ACCEPT";
+      case CMD_AUTHREQ: return "AUTHREQ"; case CMD_AUTHREP: return "AUTHREP"; case CMD_INVAL: return "INVAL";
+      case CMD_LAGRQ: return "LAGRQ"; case CMD_LAGRP: return "LAGRP"; case CMD_VNAK: return "VNAK";
+      case CMD_UNSUPPORT: return "UNSUPPORT"; case CMD_CALLTOKEN: return "CALLTOKEN"; case CMD_POKE: return "POKE";
+      default: return "IAX?";
+    }
+  }
+  if (type == FT_CONTROL) {
+    switch (sub) {
+      case 1: return "HANGUP-C"; case 2: return "RING"; case 3: return "RINGING"; case 4: return "ANSWER";
+      case 5: return "BUSY"; case 8: return "CONGESTION"; case 14: return "PROCEEDING"; case 15: return "HOLD";
+      case 16: return "UNHOLD"; case 12: return "KEY"; case 13: return "UNKEY"; default: return "CTL?";
+    }
+  }
+  return "";
+}
+
+// Frames worth logging: everything that sets up or ends a call; not the keep-alives, acks, voice, text or DTMF.
+inline bool frameLoggable(uint8_t type, uint32_t sub)
+{
+  if (type == FT_IAX) return !(sub == CMD_PING || sub == CMD_PONG || sub == CMD_ACK || sub == CMD_LAGRQ || sub == CMD_LAGRP);
+  return type == FT_CONTROL && sub != 12 && sub != 13;
+}
+
+inline void describeFrame(const char *dir, uint8_t type, uint32_t sub, const uint8_t *pl, size_t n, char *out, size_t cap)
+{
+  size_t o = 0;
+  int w = snprintf(out, cap, "%s %s", dir, frameName(type, sub));
+  if (w < 0) { if (cap) out[0] = 0; return; }
+  o = (size_t)w < cap ? (size_t)w : cap - 1;
+  if (type != FT_IAX) return;
+  size_t i = 0;
+  while (i + 2 <= n) {
+    uint8_t id = pl[i], len = pl[i + 1];
+    if (i + 2 + len > n) break;
+    const uint8_t *d = pl + i + 2;
+    i += 2 + len;
+    if (id == IE_PASSWORD || id == IE_MD5_RESULT || id == IE_CALLTOKEN || id == IE_CODEC_PREFS) continue;
+    const char *key = nullptr;
+    switch (id) {
+      case IE_CALLED_NUMBER: key = "called"; break; case IE_CALLING_NUMBER: key = "calling"; break;
+      case IE_CALLING_NAME: key = "name"; break; case IE_CALLED_CONTEXT: key = "ctx"; break;
+      case IE_USERNAME: key = "user"; break; case IE_CAUSE: key = "cause"; break; case IE_CHALLENGE: key = "chal"; break;
+      case IE_DNID: key = "dnid"; break;
+      case IE_CAUSECODE: key = "code"; break; case IE_AUTHMETHODS: key = "auth"; break; case IE_VERSION: key = "ver"; break;
+      case IE_FORMAT: key = "fmt"; break; case IE_CAPABILITY: key = "cap"; break; case IE_REFRESH: key = "refresh"; break;
+      case IE_IAX_UNKNOWN: key = "unknown-cmd"; break;
+      default: continue;
+    }
+    char v[40];
+    if (len == 1) snprintf(v, sizeof(v), "%u", d[0]);
+    else if (len == 2) snprintf(v, sizeof(v), "%u", (unsigned)((d[0] << 8) | d[1]));
+    else if (len == 4 && (id == IE_FORMAT || id == IE_CAPABILITY)) snprintf(v, sizeof(v), "0x%x", (unsigned)get32(d));
+    else {
+      size_t k = 0;
+      auto ch = [&](uint8_t c) { if (k < sizeof(v) - 1) v[k++] = c >= 32 && c < 127 ? (char)c : '?'; };
+      if (id == IE_CALLING_NAME) {
+        // never print a token whole: first 4 characters, then a dot, then whatever follows a '/' (the callsign)
+        size_t slash = len;
+        for (size_t j = 0; j < len; j++) if (d[j] == '/') { slash = j; break; }
+        for (size_t j = 0; j < len && j < 4 && j < slash; j++) ch(d[j]);
+        if (slash > 4) ch('.');
+        for (size_t j = slash; j < len; j++) ch(d[j]);
+      } else {
+        for (size_t j = 0; j < len; j++) ch(d[j]);
+      }
+      v[k] = 0;
+    }
+    if (o + 1 < cap) { int w = snprintf(out + o, cap - o, " %s=%s", key, v); if (w > 0) o += (size_t)w < cap - o ? (size_t)w : cap - o - 1; }
+  }
 }
 
 }  // namespace iax

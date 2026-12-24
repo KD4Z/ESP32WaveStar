@@ -88,7 +88,8 @@ class IaxSession : public iax::Events {
   static bool cancelledCb(void *self) { return ((IaxSession *)self)->cancelled(); }
   uint32_t unkeyAtMs_ = 0;
   bool unkeyPending_ = false;
-  char log_[12][120] = {};
+  static constexpr int LOG_LINES = 40;
+  char log_[LOG_LINES][120] = {};
   int logCount_ = 0;
   char links_[400] = "";
 };

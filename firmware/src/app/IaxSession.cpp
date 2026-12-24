@@ -54,7 +54,7 @@ void IaxSession::update(const std::function<void(SessionSnapshot &)> &fn)
 void IaxSession::addLog(const char *line)
 {
   xSemaphoreTake(mx_, portMAX_DELAY);
-  snprintf(log_[logCount_ % 12], sizeof(log_[0]), "%lu.%03lu %s", (unsigned long)(millis() / 1000), (unsigned long)(millis() % 1000), line);
+  snprintf(log_[logCount_ % LOG_LINES], sizeof(log_[0]), "%lu.%03lu %s", (unsigned long)(millis() / 1000), (unsigned long)(millis() % 1000), line);
   logCount_++;
   xSemaphoreGive(mx_);
 }
@@ -71,9 +71,9 @@ String IaxSession::logText()
 {
   String out;
   xSemaphoreTake(mx_, portMAX_DELAY);
-  int first = logCount_ > 12 ? logCount_ - 12 : 0;
+  int first = logCount_ > LOG_LINES ? logCount_ - LOG_LINES : 0;
   for (int i = first; i < logCount_; i++) {
-    out += log_[i % 12];
+    out += log_[i % LOG_LINES];
     out += "\n";
   }
   xSemaphoreGive(mx_);
@@ -158,6 +158,7 @@ void IaxSession::onText(const char *text)
     }
     update([&](SessionSnapshot &n) { n.linkCount = (int16_t)cnt; });
   }
+  if (text[0] == 'L' && text[1] == ' ') return;  // the link list repeats every 12 s and would push the call setup out of the log
   char line[120];
   snprintf(line, sizeof(line), "text: %s", text);
   addLog(line);
@@ -316,7 +317,7 @@ void IaxSession::run()
     client_->service(now);
     if (legacyPending_ && client_->state() == iax::CallState::Idle) {  // the AppAuth call was refused: now the legacy login
       legacyPending_ = false;
-      addLog("node refused App login, trying legacy");
+      addLog("node refused Application Authentication, trying legacy");
       placeCall(callNode_, true, now);
     }
     if (usingLegacy_ && !wasConnectedLong_ && client_->connected() && now - connectedAtMs_ > 6000) {
