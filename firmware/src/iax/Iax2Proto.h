@@ -241,8 +241,9 @@ inline void describeFrame(const char *dir, uint8_t type, uint32_t sub, const uin
       default: continue;
     }
     char v[40];
-    if (len == 1) snprintf(v, sizeof(v), "%u", d[0]);
-    else if (len == 2) snprintf(v, sizeof(v), "%u", (unsigned)((d[0] << 8) | d[1]));
+    bool numeric = id == IE_CAUSECODE || id == IE_AUTHMETHODS || id == IE_VERSION || id == IE_REFRESH;  // others are text, even one character long
+    if (numeric && len == 1) snprintf(v, sizeof(v), "%u", d[0]);
+    else if (numeric && len == 2) snprintf(v, sizeof(v), "%u", (unsigned)((d[0] << 8) | d[1]));
     else if (len == 4 && (id == IE_FORMAT || id == IE_CAPABILITY)) snprintf(v, sizeof(v), "0x%x", (unsigned)get32(d));
     else {
       size_t k = 0;

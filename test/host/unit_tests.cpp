@@ -1181,6 +1181,10 @@ static void testFrameDump()
   h.str(IE_CALLING_NAME, "abcdefghijkl");  // a bare legacy token
   describeFrame("tx", FT_IAX, CMD_NEW, ie, h.size(), out, sizeof(out));
   CHECK(strstr(out, "name=abcd.") && !strstr(out, "efgh"));
+  IeWriter z(ie, sizeof(ie));
+  z.str(IE_CALLING_NUMBER, "0");  // a one character text field is not a number
+  describeFrame("tx", FT_IAX, CMD_NEW, ie, z.size(), out, sizeof(out));
+  CHECK(!strcmp(out, "tx NEW calling=0"));
   IeWriter c(ie, sizeof(ie));
   c.str(IE_CAUSE, "No authority found");
   c.u8(IE_CAUSECODE, 21);
