@@ -52,6 +52,7 @@ struct MacLayout {
   static Rect panel() { return FavLayout::panel(); }
   static Rect close() { return FavLayout::close(); }
   static Rect list() { return FavLayout::list(); }
+  static Rect exec() { Rect c = close(); return { c.x - 114, c.y, 108, c.h }; }  // a tap on a row only selects it; this sends it
   static int rowH() { return 38; }
   static int maxScroll(int n)
   {

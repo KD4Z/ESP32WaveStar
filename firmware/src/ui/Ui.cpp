@@ -955,7 +955,13 @@ void Ui::renderMacChooser(Canvas &c, const Model &m)
   c.fillRoundRect(pn.x, pn.y, pn.w, pn.h, 14, CARD);
   c.strokeRoundRect(pn.x, pn.y, pn.w, pn.h, 14, 1.0f, EDGE);
   c.text(pn.x + 16, pn.y + 9, "Macros", FONT_BODYB, TEXT);
-  c.text(pn.x + 92, pn.y + 12, m.macKeep ? "tap to send, the list stays open" : "tap one to send it", FONT_SMALL, FAINT);
+  c.text(pn.x + 92, pn.y + 12, m.macKeep ? "select one, then Execute: the list stays open" : "select one, then Execute", FONT_SMALL, FAINT);
+  {
+    Rect ex = MacLayout::exec();
+    const bool can = m.macSel >= 0 && m.macSel < m.macCount;
+    c.fillRoundRect(ex.x, ex.y, ex.w, ex.h, 9, can ? (isPressed(m, Act::MacExec) ? EDGE : TEAL_D) : CARD2);
+    c.text(ex.x + ex.w / 2, ex.y + 4, "Execute", FONT_BODYB, can ? TEXT : FAINT, Align::Center);
+  }
   c.fillRoundRect(cl.x, cl.y, cl.w, cl.h, 9, isPressed(m, Act::MacClose) ? EDGE : CARD2);
   float cx = cl.x + cl.w / 2.0f, cy = cl.y + cl.h / 2.0f;
   c.line(cx - 5, cy - 5, cx + 5, cy + 5, 2.0f, TEXT);
@@ -970,6 +976,7 @@ void Ui::renderMacChooser(Canvas &c, const Model &m)
     int y = ls.y + i * rh - m.macScroll;
     if (y + rh <= ls.y || y >= ls.y + ls.h) continue;
     if (m.pressed.act == Act::MacPick && m.pressed.arg == i) c.fillRoundRect(ls.x + 6, y + 2, ls.w - 12, rh - 4, 9, EDGE);
+    else if (i == m.macSel) c.fillRoundRect(ls.x + 6, y + 2, ls.w - 12, rh - 4, 9, TEAL_D);
     else if (i) c.hline(ls.x + 16, y, ls.w - 32, EDGE, 120);
     char fit[48];
     int dw = Canvas::textWidth(r.digits, FONT_BODY);
@@ -1549,6 +1556,7 @@ Hit Ui::hit(const Model &m, int x, int y)
   }
   if (m.macOpen && !m.portrait) {  // the chooser covers the screen: it takes every touch
     if (MacLayout::close().contains(x, y)) return { Act::MacClose, 0 };
+    if (MacLayout::exec().contains(x, y)) return m.macSel >= 0 && m.macSel < m.macCount ? Hit{ Act::MacExec, 0 } : Hit{};
     Rect ls = MacLayout::list();
     if (ls.contains(x, y)) {
       int row = (y - ls.y + m.macScroll) / MacLayout::rowH();

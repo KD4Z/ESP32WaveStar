@@ -1012,6 +1012,9 @@ static void testMacrosUi()
   c.macCount = 5;
   const Rect ls = MacLayout::list();
   CHECK(Ui::hit(c, ls.x + 50, ls.y + 3) == (Hit{ Act::MacPick, 0 }) && Ui::hit(c, ls.x + 50, ls.y + MacLayout::rowH() + 3) == (Hit{ Act::MacPick, 1 }));
+  CHECK(Ui::hit(c, MacLayout::exec().x + 5, MacLayout::exec().y + 5).act == Act::None);  // nothing selected: Execute is dead
+  c.macSel = 1;
+  CHECK(Ui::hit(c, MacLayout::exec().x + 5, MacLayout::exec().y + 5) == (Hit{ Act::MacExec, 0 }));
   c.macScroll = 40;
   CHECK(Ui::hit(c, ls.x + 50, ls.y + 3).arg == 40 / MacLayout::rowH());
   c.macCount = 1;

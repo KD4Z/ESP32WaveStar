@@ -895,15 +895,8 @@ void App::onAction(const Hit &h, bool fromDrag)
       closeFavorites();
       break;
     case Act::FavClose: closeFavorites(); break;
-    case Act::MacPick:
-      if (h.arg >= 0 && h.arg < macs_.count() && m_.link == Link::Connected) {
-        if (macSend_.add(macs_.at(h.arg).digits, millis())) {
-          char t[40];
-          snprintf(t, sizeof(t), "Sending %s", macs_.at(h.arg).desc[0] ? macs_.at(h.arg).desc : macs_.at(h.arg).digits);
-          toast(t, 1500);
-        } else toast("Still sending: wait a moment", 1500);
-      }
-      if (!cfg_.macroKeep) closeMacros();
+    case Act::MacPick:  // the chooser: a tap only selects (too easy to send by accident); Execute sends
+      if (h.arg >= 0 && h.arg < macs_.count()) m_.macSel = (int8_t)h.arg;
       break;
     case Act::MacClose: closeMacros(); break;
     case Act::MacOpen:
@@ -926,6 +919,7 @@ void App::onAction(const Hit &h, bool fromDrag)
           snprintf(t, sizeof(t), "Sending %s", macs_.at(m_.macSel).desc[0] ? macs_.at(m_.macSel).desc : macs_.at(m_.macSel).digits);
           toast(t, 1500);
         } else toast("Still sending: wait a moment", 1500);
+        if (m_.macOpen && !cfg_.macroKeep) closeMacros();
       }
       break;
     case Act::MacDone: macFinishEdit(); break;
@@ -1631,6 +1625,7 @@ void App::openMacros()
   }
   syncMacModel();
   m_.macScroll = 0;
+  m_.macSel = -1;
   m_.macOpen = true;
   m_.pressed = {};
   lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
