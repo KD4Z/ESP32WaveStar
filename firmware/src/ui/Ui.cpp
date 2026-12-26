@@ -207,15 +207,19 @@ bool busyLink(Link l) { return l == Link::Resolving || l == Link::Calling || l =
 
 // ---- settings layout --------------------------------------------------------------------------------------------------
 Rect sBack(bool p) { return p ? Rect{ 8, 8, 92, 36 } : Rect{ 8, 8, 92, 36 }; }
-Rect sRestart(bool p) { return p ? Rect{ 8, 600, 156, 32 } : Rect{ 548, 8, 84, 36 }; }
-Rect sWifi(bool p) { return p ? Rect{ 8, 560, 156, 32 } : Rect{ 436, 8, 104, 36 }; }
+Rect sRestart(bool p) { return p ? Rect{ 16, 330, 140, 34 } : Rect{ 126, 126, 150, 32 }; }  // System tab
+Rect sWifi(bool p) { return p ? Rect{ 16, 290, 140, 34 } : Rect{ 126, 126, 150, 32 }; }     // Network tab
 // landscape: label, track and value share a row; portrait: the track sits under the label
-const char *const kTabNames[TAB_COUNT] = { "Levels", "Mic Mode", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Network", "Update", "About", "Test" };
-const char *const kTabNamesP[TAB_COUNT] = { "Levels", "Mic", "TX EQ", "Macros", "Toggles", "Scheduler", "Network", "Update", "About" };  // portrait has no Test tab; portrait tabs are 50 px wide
+const char *const kTabNames[TAB_COUNT] = { "Levels", "TX Equalizer", "Macros", "Toggles", "Scheduler", "Mic Mode", "Network", "Update", "System", "Test Tone", "About" };
+const char *const kTabNamesP[TAB_COUNT] = { "Levels", "TX EQ", "Macros", "Toggles", "Scheduler", "Mic", "Network", "Update", "System", "", "About" };  // portrait has no Test tab; portrait tabs are 50 px wide
 // landscape: a rail of tabs on the left of the card; portrait: two rows of tabs above it
 // landscape: the rail scrolls by `scroll` px and shows 120 px of it (y 52..172)
 constexpr int kRailTop = 52, kRailH = 120, kRailStep = 23;
-Rect sTab(bool p, int i, int scroll = 0) { return p ? Rect{ 8 + (i % 3) * 52, 84 + (i / 3) * 24, 50, 22 } : Rect{ 8, kRailTop + i * kRailStep - scroll, 96, 20 }; }
+int tabSlot(bool p, int i) { return p && i > TAB_TEST ? i - 1 : i; }  // portrait has no Test Tone tab: the ones after it move up
+// portrait, Macros tab: the title, tabs and card sit kMacDy lower, under a full-width Execute button
+constexpr int kMacDy = 44;
+int portDy(const Model &m) { return m.portrait && m.tab == TAB_MACROS ? kMacDy : 0; }
+Rect sTab(bool p, int i, int scroll = 0, int dy = 0) { if (p) i = tabSlot(p, i); return p ? Rect{ 8 + (i % 3) * 52, 78 + dy + (i / 3) * 19, 50, 18 } : Rect{ 8, kRailTop + i * kRailStep - scroll, 96, 20 }; }
 // Schedule list: portrait, one row per event; landscape, two columns of three. The switch sits at the right of its cell.
 Rect schRow(bool p, int i)
 {
@@ -248,7 +252,7 @@ void durText(char *out, size_t cap, uint16_t d)
   else if (d % 60 == 0) snprintf(out, cap, "%u h", (unsigned)(d / 60));
   else snprintf(out, cap, "%u min", (unsigned)d);
 }
-Rect sCard(bool p) { return p ? Rect{ 8, 156, 156, 396 } : Rect{ 112, 52, 520, 112 }; }
+Rect sCard(bool p, int dy = 0) { return p ? Rect{ 8, 156 + dy, 156, 396 - dy } : Rect{ 112, 52, 520, 112 }; }
 // Levels: landscape: label, track and value share a row; portrait: the track sits under the label
 int sTrackX(bool p) { return p ? 20 : 228; }
 int sTrackW(bool p) { return p ? 132 : 330; }
@@ -266,9 +270,12 @@ int sSaverX(bool p) { Rect r = sSaver(p); return p ? r.x + 12 : r.x + r.w - 136;
 const int kSaverMins[4] = { 0, 5, 15, 30 };
 int sSaverY(bool p) { Rect r = sSaver(p); return p ? r.y + 34 : r.y + 3; }
 // Macros tab: a scrolling list, one row per macro and an "Add" row
-Rect macView(bool p) { return p ? Rect{ 8, 158, 156, 392 } : Rect{ 114, 54, 516, 108 }; }
+Rect macView(bool p) { return p ? Rect{ 8, 158 + kMacDy, 156, 392 - kMacDy } : Rect{ 114, 54, 516, 108 }; }
+// Execute and Edit sit in the header, right-justified (portrait: stacked beside Back), so the list gets the whole card
+Rect macExec(bool p) { return p ? Rect{ 8, 48, 156, 36 } : Rect{ 420, 8, 110, 36 }; }
+Rect macEditBtn(bool p) { return p ? Rect{ 0, 0, 0, 0 } : Rect{ 538, 8, 94, 36 }; }  // landscape only
 int macStep(bool p) { return p ? 56 : 36; }
-Rect macRow(bool p, int i, int scroll) { return p ? Rect{ 14, 162 + i * 56 - scroll, 144, 52 } : Rect{ 120, 58 + i * 36 - scroll, 496, 34 }; }
+Rect macRow(bool p, int i, int scroll) { return p ? Rect{ 14, 162 + kMacDy + i * 56 - scroll, 144, 52 } : Rect{ 120, 58 + i * 36 - scroll, 496, 34 }; }
 int macRows(const Model &m) { return m.macCount + (m.macCount < MAC_MAX ? 1 : 0); }
 // Macro editor (landscape only; the app turns the screen while it is open): buttons, two fields, and a keyboard on the right
 Rect mdDone() { return Rect{ 8, 8, 92, 36 }; }
@@ -984,6 +991,17 @@ void Ui::renderMacTab(Canvas &c, const Model &m)
 {
   const bool P = m.portrait;
   Rect v = macView(P);
+  {  // Execute sends the selected macro (only while linked); Edit opens it
+    const bool sel = m.macSel >= 0 && m.macSel < m.macCount;
+    Rect ex = macExec(P), ed = macEditBtn(P);
+    const bool can = sel && m.link == Link::Connected;
+    c.fillRoundRect(ex.x, ex.y, ex.w, ex.h, 12, can ? (isPressed(m, Act::MacExec) ? EDGE : TEAL_D) : CARD2);
+    c.text(ex.x + ex.w / 2, ex.y + 9, "Execute", FONT_BODYB, can ? TEXT : FAINT, Align::Center);
+    if (!P) {  // macros are edited in landscape only
+      c.fillRoundRect(ed.x, ed.y, ed.w, ed.h, 12, isPressed(m, Act::MacEditSel) ? EDGE : CARD2);
+      c.text(ed.x + ed.w / 2, ed.y + 9, "Edit", FONT_BODYB, sel ? TEXT : FAINT, Align::Center);
+    }
+  }
   c.setClip(v.x, v.y, v.w, v.h);
   for (int i = 0; i < macRows(m); i++) {
     Rect r = macRow(P, i, m.macTabScroll);
@@ -996,7 +1014,7 @@ void Ui::renderMacTab(Canvas &c, const Model &m)
       continue;
     }
     const MacRow &e = m.mac[i];
-    c.fillRoundRect(r.x, r.y, r.w, r.h, 10, pr ? EDGE : CARD2);
+    c.fillRoundRect(r.x, r.y, r.w, r.h, 10, pr ? EDGE : (i == m.macSel ? TEAL_D : CARD2));
     char fit[48];
     if (P) {
       ellipsize(fit, sizeof(fit), e.desc[0] ? e.desc : e.digits, FONT_BODYB, r.w - 20);
@@ -1073,20 +1091,14 @@ void Ui::renderSettings(Canvas &c, const Model &m)
   c.fillRoundRect(bk.x, bk.y, bk.w, bk.h, 12, isPressed(m, Act::Back) ? EDGE : CARD2);
   iconChevron(c, bk.x + 14, bk.y + bk.h / 2, TEXT);
   c.text(bk.x + 34, bk.y + 9, "Back", FONT_BODYB, TEXT);
-  if (P) c.text(86, 55, "Settings", FONT_TITLE, TEXT, Align::Center);
+  if (P) c.text(86, 49 + portDy(m), "Settings", FONT_TITLE, TEXT, Align::Center);
   else c.text(116, 12, "Settings", FONT_TITLE, TEXT);
-  Rect rs = sRestart(P);
-  c.fillRoundRect(rs.x, rs.y, rs.w, rs.h, 12, m.restarting ? TEAL_D : (isPressed(m, Act::Restart) ? EDGE : CARD2));
-  c.text(rs.x + rs.w / 2, rs.y + 9, m.restarting ? "Restarting\u2026" : "Restart", FONT_BODY, m.restarting ? TEXT : DIM, Align::Center);
-  Rect wf = sWifi(P);
-  // the portal takes a moment to start: say so (teal) instead of looking dead
-  c.fillRoundRect(wf.x, wf.y, wf.w, wf.h, 12, m.wifiOpening ? TEAL_D : (isPressed(m, Act::WifiSetup) ? EDGE : CARD2));
-  c.text(wf.x + wf.w / 2, wf.y + 9, m.wifiOpening ? "Opening\u2026" : "Wi-Fi setup", FONT_BODY, m.wifiOpening ? TEXT : DIM, Align::Center);
 
   // tabs
   if (!P) c.setClip(0, kRailTop - 2, 110, kRailH + 2);  // the rail scrolls: nothing may spill onto the title or the screen edge
-  for (int i = 0; i < (P ? TAB_COUNT - 1 : TAB_COUNT); i++) {
-    Rect t = sTab(P, i, P ? 0 : m.tabScroll);
+  for (int i = 0; i < TAB_COUNT; i++) {
+    if (P && i == TAB_TEST) continue;
+    Rect t = sTab(P, i, P ? 0 : m.tabScroll, portDy(m));
     bool sel = m.tab == i;
     c.fillRoundRect(t.x, t.y, t.w, t.h, P ? 10 : 8, sel ? TEAL_D : (isPressed(m, Act::Tab) && m.pressed.arg == i ? EDGE : CARD2));
     if (P) c.text(t.x + t.w / 2, t.y + 3, kTabNamesP[i], FONT_SMALL, sel ? TEXT : DIM, Align::Center);
@@ -1100,7 +1112,7 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       c.fillRoundRect(107, ty, 3, th, 1, EDGE);
     }
   }
-  Rect cd = sCard(P);
+  Rect cd = sCard(P, portDy(m));
   c.fillRoundRect(cd.x, cd.y, cd.w, cd.h, 14, CARD);
 
   switch (m.tab) {
@@ -1189,23 +1201,28 @@ void Ui::renderSettings(Canvas &c, const Model &m)
       sw(c, mk.x + mk.w - 56, mk.y + 5, m.macKeep);
       break;
     }
-    case TAB_NETWORK: {  // Network
-      const char *labels[4] = { "Wi-Fi network", "Host name", "IP address", "Build" };
-      char vals[4][40];
-      snprintf(vals[0], sizeof(vals[0]), "%s", m.ssid[0] ? m.ssid : "not connected");
-      snprintf(vals[1], sizeof(vals[1]), "%s", m.host[0] ? m.host : "espwavestar.local");
-      snprintf(vals[2], sizeof(vals[2]), "%s", m.ip[0] ? m.ip : "-");
-      snprintf(vals[3], sizeof(vals[3]), "v%s", m.buildNum[0] ? m.buildNum : m.version);
+    case TAB_NETWORK:    // Network: the Wi-Fi network and address, and the Wi-Fi setup button
+    case TAB_SYSTEM: {   // System: host name, build, and the Restart button
+      const bool sys = m.tab == TAB_SYSTEM;
+      const char *labels[2] = { sys ? "Host name" : "Wi-Fi network", sys ? "Build" : "IP address" };
+      char vals[2][40];
+      if (sys) {
+        snprintf(vals[0], sizeof(vals[0]), "%s", m.host[0] ? m.host : "espwavestar.local");
+        snprintf(vals[1], sizeof(vals[1]), "v%s", m.buildNum[0] ? m.buildNum : m.version);
+      } else {
+        snprintf(vals[0], sizeof(vals[0]), "%s", m.ssid[0] ? m.ssid : "not connected");
+        snprintf(vals[1], sizeof(vals[1]), "%s", m.ip[0] ? m.ip : "-");
+      }
       char built[56];  // the git string and the compile date, small, beside (landscape) or under (portrait) the build number
       snprintf(built, sizeof(built), "%s  %s", m.version, m.built);
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < 2; i++) {
         char fit[40];
         if (P) {
           c.text(cd.x + 12, cd.y + 12 + i * 50, labels[i], FONT_SMALL, DIM);
           const Font &vf = Canvas::textWidth(vals[i], FONT_BODY) <= cd.w - 24 ? FONT_BODY : FONT_SMALL;  // a long host name shrinks
           ellipsize(fit, sizeof(fit), vals[i], vf, cd.w - 24);
           c.text(cd.x + 12, cd.y + (&vf == &FONT_BODY ? 30 : 32) + i * 50, fit, vf, TEAL);
-          if (i == 3) {
+          if (sys && i == 1) {
             c.text(cd.x + 12, cd.y + 54 + i * 50, m.version, FONT_SMALL, DIM);
             c.text(cd.x + 12, cd.y + 70 + i * 50, m.built, FONT_SMALL, DIM);
           }
@@ -1213,8 +1230,17 @@ void Ui::renderSettings(Canvas &c, const Model &m)
           c.text(cd.x + 14, cd.y + 12 + i * 25, labels[i], FONT_SMALL, DIM);
           ellipsize(fit, sizeof(fit), vals[i], FONT_BODY, cd.w - 160);
           c.text(cd.x + 140, cd.y + 8 + i * 25, fit, FONT_BODY, TEAL);
-          if (i == 3) c.text(cd.x + 140 + Canvas::textWidth(fit, FONT_BODY) + 12, cd.y + 12 + i * 25, built, FONT_SMALL, DIM);
+          if (sys && i == 1) c.text(cd.x + 140 + Canvas::textWidth(fit, FONT_BODY) + 12, cd.y + 12 + i * 25, built, FONT_SMALL, DIM);
         }
+      }
+      if (sys) {
+        Rect rs = sRestart(P);
+        c.fillRoundRect(rs.x, rs.y, rs.w, rs.h, 12, m.restarting ? TEAL_D : (isPressed(m, Act::Restart) ? EDGE : CARD2));
+        c.text(rs.x + rs.w / 2, rs.y + 8, m.restarting ? "Restarting\u2026" : "Restart", FONT_BODY, m.restarting ? TEXT : DIM, Align::Center);
+      } else {
+        Rect wf = sWifi(P);  // the portal takes a moment to start: say so (teal) instead of looking dead
+        c.fillRoundRect(wf.x, wf.y, wf.w, wf.h, 12, m.wifiOpening ? TEAL_D : (isPressed(m, Act::WifiSetup) ? EDGE : CARD2));
+        c.text(wf.x + wf.w / 2, wf.y + 8, m.wifiOpening ? "Opening\u2026" : "Wi-Fi setup", FONT_BODY, m.wifiOpening ? TEXT : DIM, Align::Center);
       }
       break;
     }
@@ -1441,13 +1467,16 @@ Hit Ui::hit(const Model &m, int x, int y)
   if (m.screen == Screen::Settings) {
     const bool P = m.portrait;
     if (sBack(P).contains(x, y)) return { Act::Back, 0 };
-    if (sRestart(P).contains(x, y)) return { Act::Restart, 0 };
-    if (sWifi(P).contains(x, y)) return { Act::WifiSetup, 0 };
-    for (int i = 0; i < (P ? TAB_COUNT - 1 : TAB_COUNT); i++) {
+    for (int i = 0; i < TAB_COUNT; i++) {
+      if (P && i == TAB_TEST) continue;
       if (!P && (y < kRailTop || y >= kRailTop + kRailH)) break;  // outside the rail's window a scrolled tab is not there
-      if (sTab(P, i, P ? 0 : m.tabScroll).contains(x, y)) return { Act::Tab, i };
+      if (sTab(P, i, P ? 0 : m.tabScroll, portDy(m)).contains(x, y)) return { Act::Tab, i };
     }
-    if (!sCard(P).contains(x, y)) return {};
+    if (m.tab == TAB_MACROS && m.macSel >= 0) {
+      if (macExec(P).contains(x, y)) return { Act::MacExec, 0 };
+      if (!P && macEditBtn(P).contains(x, y)) return { Act::MacEditSel, 0 };
+    }
+    if (!sCard(P, portDy(m)).contains(x, y)) return {};
     if (m.tab == TAB_LEVELS) {
       for (int i = 0; i < 3; i++) {
         Rect r = sSliderRow(P, i);
@@ -1469,6 +1498,10 @@ Hit Ui::hit(const Model &m, int x, int y)
       if (tTone().contains(x, y)) return { Act::TestTone, std::min(TEST_TONES - 1, (x - tTone().x) / (tTone().w / TEST_TONES)) };
       if (tLevel().contains(x, y)) return { Act::TestLevel, std::min(TEST_LEVELS - 1, (x - tLevel().x) / (tLevel().w / TEST_LEVELS)) };
       if (tKey().contains(x, y) && (m.testOn || m.link == Link::Connected)) return { Act::TestPtt, 0 };
+    } else if (m.tab == TAB_NETWORK) {
+      if (sWifi(P).contains(x, y)) return { Act::WifiSetup, 0 };
+    } else if (m.tab == TAB_SYSTEM) {
+      if (sRestart(P).contains(x, y)) return { Act::Restart, 0 };
     } else if (m.tab == TAB_MACROS) {
       if (macView(P).contains(x, y))
         for (int i = 0; i < macRows(m); i++)

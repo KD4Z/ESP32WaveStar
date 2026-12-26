@@ -84,6 +84,7 @@ class App : public web::Api {
   void syncMacModel();
   void openMacros();
   void closeMacros();
+  void macOpenEditor(int i);     // opens macro i in the editor (turns the screen to landscape)
   void macFinishEdit();          // leaves the editor: drops an empty macro and saves the list
   void macKey(char ch);
   void serviceMacros(uint32_t now);

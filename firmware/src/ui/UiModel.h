@@ -43,6 +43,8 @@ enum class Act : uint8_t {
   TestTone,    // Test tab: the tone frequency (arg 0..2 = 500, 1000, 2500 Hz)
   TestLevel,   // Test tab: the tone level (arg 0..4 = TEST_DB)
   TestPtt,     // Test tab: key the transmitter with the tone / release it (a toggle)
+  MacExec,     // Macros tab: send the selected macro (needs a link)
+  MacEditSel,  // Macros tab: open the selected macro in the editor
 };
 
 struct Hit {
@@ -51,9 +53,9 @@ struct Hit {
   bool operator==(const Hit &o) const { return act == o.act && arg == o.arg; }
 };
 
-constexpr int TAB_COUNT = 10;  // the last, Test, is landscape-only: the portrait tab grid has no room for a tenth
+constexpr int TAB_COUNT = 11;  // TAB_TEST (Test Tone) is landscape-only: the portrait grid skips it
 // Settings tabs, in the order of the rail
-constexpr uint8_t TAB_LEVELS = 0, TAB_MIC = 1, TAB_AUDIO = 2, TAB_MACROS = 3, TAB_TOGGLES = 4, TAB_SCHEDULE = 5, TAB_NETWORK = 6, TAB_UPDATE = 7, TAB_ABOUT = 8, TAB_TEST = 9;  // TAB_AUDIO is the TX equaliser
+constexpr uint8_t TAB_LEVELS = 0, TAB_AUDIO = 1, TAB_MACROS = 2, TAB_TOGGLES = 3, TAB_SCHEDULE = 4, TAB_MIC = 5, TAB_NETWORK = 6, TAB_UPDATE = 7, TAB_SYSTEM = 8, TAB_TEST = 9, TAB_ABOUT = 10;  // TAB_AUDIO is the TX equaliser
 constexpr int TEST_TONES = 5;
 constexpr uint16_t TEST_HZ[TEST_TONES] = { 500, 1000, 1500, 2000, 2500 };  // Test tab tone choices
 constexpr int TEST_LEVELS = 5;
@@ -150,6 +152,7 @@ struct Model {
   uint8_t macCount = 0;
   int16_t macScroll = 0;      // chooser: pixels scrolled
   int16_t macTabScroll = 0;   // Macros tab: pixels scrolled
+  int8_t macSel = -1;         // Settings, Macros tab: the selected row (Execute / Edit act on it), -1 = none
   int8_t macEdit = -1;        // Settings, Macros tab: the macro being edited, -1 = the list
   uint8_t macField = 0;       // editor: 0 description, 1 DTMF digits
   bool macShift = false;      // editor: the next letter is a capital

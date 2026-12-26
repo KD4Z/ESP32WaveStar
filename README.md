@@ -78,7 +78,7 @@ network from the list and enter its password (up to four networks are kept and t
 | **Mute** | a brief mic mute: the microphone sends silence but TALK keeps working and a transmission in progress stays keyed (latch mode: hide a sneeze or a passing siren without dropping the channel); the speaker is not affected |
 | keypad while linked | sends DTMF to the node (`*3` + node number on a hub, for example); **A B C D** are DTMF letters, active once connected |
 | backspace | one digit; hold to clear |
-| gear, or swipe left | Settings: speaker, microphone, brightness, talk mode, key beeps, Wi-Fi setup, restart |
+| gear, or swipe left | Settings: speaker, microphone, brightness, talk mode, key beeps; Wi-Fi setup is on Network, restart on System |
 | **PWR** (back) | tap: screen off/on, hold 3 s: power off on battery |
 | turn the board | the screen follows the motion sensor: landscape either way, or upright (portrait) either way |
 

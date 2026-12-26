@@ -907,21 +907,32 @@ void App::onAction(const Hit &h, bool fromDrag)
       break;
     case Act::MacClose: closeMacros(); break;
     case Act::MacOpen:
-      if (h.arg == macs_.count()) {  // the Add row
+      if (h.arg == macs_.count()) {  // the Add row: a new macro, straight into the editor
         if (macs_.add() < 0) { toast("The list holds 16 macros"); break; }
         syncMacModel();
+        macOpenEditor(h.arg);
+      } else if (h.arg >= 0 && h.arg < macs_.count()) {
+        m_.macSel = (int8_t)h.arg;  // a tap only selects; Execute sends, Edit edits
       }
-      if (h.arg >= 0 && h.arg < macs_.count()) {
-        m_.macEdit = (int8_t)h.arg;
-        m_.macField = 0;
-        m_.macShift = !macs_.at(h.arg).desc[0];
-        lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
+      break;
+    case Act::MacEditSel:
+      if (m_.macSel >= 0 && m_.macSel < macs_.count()) macOpenEditor(m_.macSel);
+      break;
+    case Act::MacExec:
+      if (m_.macSel >= 0 && m_.macSel < macs_.count()) {
+        if (m_.link != Link::Connected) toast("Connect first to send a macro", 1500);
+        else if (macSend_.add(macs_.at(m_.macSel).digits, millis())) {
+          char t[40];
+          snprintf(t, sizeof(t), "Sending %s", macs_.at(m_.macSel).desc[0] ? macs_.at(m_.macSel).desc : macs_.at(m_.macSel).digits);
+          toast(t, 1500);
+        } else toast("Still sending: wait a moment", 1500);
       }
       break;
     case Act::MacDone: macFinishEdit(); break;
     case Act::MacDelete:
       if (m_.macEdit >= 0) macs_.removeAt(m_.macEdit);
       m_.macEdit = -1;
+      m_.macSel = -1;
       saveMacros();
       syncMacModel();
       break;
@@ -1607,6 +1618,7 @@ void App::syncMacModel()
   ms = Ui::macTabMaxScroll(m_);
   if (m_.macTabScroll > ms) m_.macTabScroll = (int16_t)ms;
   if (m_.macEdit >= m_.macCount) m_.macEdit = -1;
+  if (m_.macSel >= m_.macCount) m_.macSel = -1;
   dirty_ = true;
 }
 
@@ -1632,6 +1644,15 @@ void App::closeMacros()
   dirty_ = true;
 }
 
+void App::macOpenEditor(int i)
+{
+  m_.macSel = (int8_t)i;
+  m_.macEdit = (int8_t)i;
+  m_.macField = 0;
+  m_.macShift = !macs_.at(i).desc[0];
+  lockLandscapeForFavorites();  // now, so no frame is drawn in the old orientation
+}
+
 void App::macFinishEdit()
 {
   int i = m_.macEdit;
@@ -1642,6 +1663,7 @@ void App::macFinishEdit()
     if (!e.digits[0]) {  // nothing to send: not kept
       if (e.desc[0]) toast("Macro dropped: it has no digits", 2500);
       macs_.removeAt(i);
+      m_.macSel = -1;
     }
   }
   saveMacros();

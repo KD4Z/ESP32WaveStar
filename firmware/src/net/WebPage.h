@@ -61,7 +61,7 @@ td:nth-child(5) input{min-width:230px}
 <div class="hint" style="margin-top:8px">Open Network: tick it for a network with no password (the password box is greyed out). Leave it unticked and the password box empty to keep the stored password; a new network needs a password or Open Network.</div>
 <div class="row" style="margin-top:12px"><button id="wfadd" onclick="wfAdd()">Add network</button><button class="pri" onclick="wfSave()">Save networks</button><span id="wfmsg"></span></div></div>
 
-<div class="card"><h2>Link map</h2><div id="mapnote" class="hint" style="margin:-4px 0 8px"></div><div style="position:relative"><svg id="map" viewBox="0 0 900 560" style="width:100%;height:auto;display:none"></svg><div id="maptip" style="position:absolute;display:none;pointer-events:none;background:#1c2632;border:1px solid #2dd4bf;border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>
+<div class="card"><h2>Link map</h2><div class="row" style="margin:0 0 8px"><button type="button" id="mapbtn" onclick="mapToggle()">Load link map: off</button></div><div id="mapnote" class="hint" style="margin:-4px 0 8px"></div><div style="position:relative"><svg id="map" viewBox="0 0 900 560" style="width:100%;height:auto;display:none"></svg><div id="maptip" style="position:absolute;display:none;pointer-events:none;background:#1c2632;border:1px solid #2dd4bf;border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>
 
 <div class="card"><h2>Diagnostics</h2><div class="row" style="margin-bottom:12px">
 <button onclick="cmd('loopback')">Mic &rarr; speaker test</button><button onclick="cmd('reboot')">Restart</button>
@@ -179,7 +179,11 @@ catch(x){NQ.shift();LERR=Date.now();nwait=Date.now()+3000}
 await new Promise(r=>setTimeout(r,100))}
 nbusy=false}
 const DOTS=[];
-function drawMap(s){const svg=$('map'),note=$('mapnote');
+// Off whenever the page loads (not stored): while off, nothing is fetched for the map
+var MAPON=false,MAPS=null;
+function mapToggle(){MAPON=!MAPON;$('mapbtn').textContent='Load link map: '+(MAPON?'on':'off');$('mapbtn').className=MAPON?'pri':'';drawMap.last='';if(MAPS)drawMap(MAPS)}
+function drawMap(s){MAPS=s;const svg=$('map'),note=$('mapnote');
+if(!MAPON){svg.style.display='none';note.textContent='The link map is off. Press the button to load it.';return}
 if(s.link!=='Connected'){drawMap.last='';svg.style.display='none';note.textContent='Connect to a node to see the nodes linked to it.';return}
 const L=(s.links||'').split(',').filter(x=>/^[A-Za-z]\d+$/.test(x.trim())).map(x=>({m:x.trim()[0].toUpperCase(),n:x.trim().slice(1)}));
 const seen=new Set(),ls=L.filter(e=>e.n!==s.node&&!seen.has(e.n)&&seen.add(e.n));

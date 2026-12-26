@@ -785,10 +785,11 @@ static void testScheduleUi()
   m.screen = Screen::Settings;
   m.portrait = true;
   m.tab = TAB_SCHEDULE;
-  CHECK(Ui::hit(m, 8 + 2 * 52 + 5, 84 + 24 + 5) == (Hit{ Act::Tab, TAB_SCHEDULE }));
-  CHECK(Ui::hit(m, 8 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_NETWORK }));
-  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_MIC }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 5) == (Hit{ Act::Tab, TAB_AUDIO }));
-  CHECK(Ui::hit(m, 8 + 52 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_UPDATE }) && Ui::hit(m, 8 + 2 * 52 + 5, 84 + 48 + 5) == (Hit{ Act::Tab, TAB_ABOUT }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 78 + 19 + 5) == (Hit{ Act::Tab, TAB_SCHEDULE }) && Ui::hit(m, 8 + 2 * 52 + 5, 78 + 19 + 5) == (Hit{ Act::Tab, TAB_MIC }));
+  CHECK(Ui::hit(m, 8 + 5, 78 + 38 + 5) == (Hit{ Act::Tab, TAB_NETWORK }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 78 + 5) == (Hit{ Act::Tab, TAB_AUDIO }) && Ui::hit(m, 8 + 2 * 52 + 5, 78 + 5) == (Hit{ Act::Tab, TAB_MACROS }));
+  CHECK(Ui::hit(m, 8 + 52 + 5, 78 + 38 + 5) == (Hit{ Act::Tab, TAB_UPDATE }) && Ui::hit(m, 8 + 2 * 52 + 5, 78 + 38 + 5) == (Hit{ Act::Tab, TAB_SYSTEM }));
+  CHECK(Ui::hit(m, 8 + 5, 78 + 57 + 5) == (Hit{ Act::Tab, TAB_ABOUT }));  // the portrait grid has no Test Tone tab
   {  // the Update tab: Check always, Install only once a newer release is known
     for (int pt = 0; pt < 2; pt++) {
       Model u;
@@ -948,8 +949,8 @@ static void testMacrosUi()
   m.tab = TAB_MACROS;
   m.macCount = 3;
   // landscape list: rows of 36 from y 58, then the Add row; a scroll shifts them
-  CHECK(Ui::hit(m, 200, 66) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 200, 58 + 36 * 2 + 5) == (Hit{ Act::MacOpen, 2 }));
-  CHECK(Ui::hit(m, 200, 58 + 36 * 3 + 5).act == Act::None);  // the Add row (row 3) lies below the 108 px window until scrolled
+  CHECK(Ui::hit(m, 200, 66) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 200, 58 + 36 + 5) == (Hit{ Act::MacOpen, 1 }));
+  CHECK(Ui::hit(m, 200, 94 + 36 * 3 + 5).act == Act::None);  // the Add row (row 3) lies below the 108 px window until scrolled
   CHECK(Ui::macTabMaxScroll(m) > 0);
   m.macTabScroll = (int16_t)Ui::macTabMaxScroll(m);
   CHECK(Ui::hit(m, 200, 58 + 36 * 3 - m.macTabScroll + 5) == (Hit{ Act::MacOpen, 3 }));
@@ -959,11 +960,27 @@ static void testMacrosUi()
   m = Model();
   m.screen = Screen::Settings;
   m.tab = TAB_MACROS;
-  CHECK(Ui::macTabMaxScroll(m) == 0 && Ui::hit(m, 200, 70) == (Hit{ Act::MacOpen, 0 }));  // empty: just the Add row
-  m.portrait = true;  // portrait: rows of 56 from y 162
+  CHECK(Ui::macTabMaxScroll(m) == 0 && Ui::hit(m, 200, 66) == (Hit{ Act::MacOpen, 0 }));  // empty: just the Add row
+  m.portrait = true;  // portrait: rows of 56 from y 206
   m.macCount = 2;
-  CHECK(Ui::hit(m, 80, 170) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 80, 162 + 56 + 10) == (Hit{ Act::MacOpen, 1 }) &&
-        Ui::hit(m, 80, 162 + 112 + 10) == (Hit{ Act::MacOpen, 2 }));
+  CHECK(Ui::hit(m, 80, 214) == (Hit{ Act::MacOpen, 0 }) && Ui::hit(m, 80, 206 + 56 + 10) == (Hit{ Act::MacOpen, 1 }) &&
+        Ui::hit(m, 80, 206 + 112 + 10) == (Hit{ Act::MacOpen, 2 }));
+  // Execute / Edit buttons act only on a selected row
+  m.portrait = false;
+  CHECK(Ui::hit(m, 450, 20).act == Act::None);
+  m.macSel = 1;
+  CHECK(Ui::hit(m, 450, 20) == (Hit{ Act::MacExec, 0 }) && Ui::hit(m, 580, 20) == (Hit{ Act::MacEditSel, 0 }));
+  m.portrait = true;
+  CHECK(Ui::hit(m, 80, 60) == (Hit{ Act::MacExec, 0 }) && Ui::hit(m, 130, 14).act != Act::MacEditSel);  // portrait: a full-width Execute, no Edit
+  CHECK(Ui::hit(m, 8 + 5, 78 + 44 + 5) == (Hit{ Act::Tab, TAB_LEVELS }));  // the tabs sit lower on this tab
+  m.portrait = false;
+  // Network has Wi-Fi setup, System has Restart; neither is in the header any more
+  m.tab = TAB_NETWORK;
+  CHECK(Ui::hit(m, 200, 140) == (Hit{ Act::WifiSetup, 0 }) && Ui::hit(m, 590, 20).act == Act::None);
+  m.tab = TAB_SYSTEM;
+  CHECK(Ui::hit(m, 200, 140) == (Hit{ Act::Restart, 0 }));
+  m.portrait = true;
+  CHECK(Ui::hit(m, 80, 345) == (Hit{ Act::Restart, 0 }) && Ui::hit(m, 8 + 5, 78 + 57 + 5) == (Hit{ Act::Tab, TAB_ABOUT }));
   // the toggle sits on the Toggles tab in both orientations
   m.tab = TAB_TOGGLES;
   CHECK(Ui::hit(m, 60, 430).act == Act::MacKeep);
@@ -1176,7 +1193,7 @@ static void testMicUi()
     CHECK(d.act == Act::MicTrim && d.arg >= 74 && d.arg <= 76);
     CHECK(Ui::hit(m, x0, pt ? 500 : 150).act == Act::None);
   }
-  CHECK(TAB_MIC == TAB_LEVELS + 1 && TAB_AUDIO == TAB_MIC + 1 && TAB_TEST == TAB_COUNT - 1 && TAB_ABOUT == TAB_TEST - 1);
+  CHECK(TAB_AUDIO == TAB_LEVELS + 1 && TAB_MIC == TAB_SCHEDULE + 1 && TAB_ABOUT == TAB_COUNT - 1 && TAB_TEST == TAB_ABOUT - 1);
 }
 
 static void testFrameDump()
